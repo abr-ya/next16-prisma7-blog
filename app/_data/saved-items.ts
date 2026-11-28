@@ -1,0 +1,282 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { Prisma } from "@/generated/prisma/client";
+import { getSavedItemKey } from "@/lib/saved-item-key";
+import { AuthorizationError, requireActionUser } from "@/lib/auth-utils";
+
+// feature-162: the owner's private capture list. Every helper resolves the
+// owner from the session — the client never sends an owner id — and every
+// mutation reads its row with the owner in the `where` clause, so an item
+// owned by somebody else is never reached rather than refused afterwards.
+//
+// Identity is the persisted `normalizedKey` (see `lib/saved-item-key.ts`).
+// A duplicate is a typed outcome, not an exception: the caller is told which
+// item already holds the link and no row is created or overwritten.
+
+const TITLE_MAX_LENGTH = 200;
+const URL_MAX_LENGTH = 2048;
+const NOTE_MAX_LENGTH = 2000;
+
+const savedItemListSelect = {
+  id: true,
+  title: true,
+  url: true,
+  note: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.SavedItemSelect;
+
+export type SavedItemListItem = Prisma.SavedItemGetPayload<{
+  select: typeof savedItemListSelect;
+}>;
+
+export type SavedItemErrorCode = "VALIDATION" | "NOT_FOUND" | "DUPLICATE" | "UNAUTHORIZED";
+
+export type SavedItemExistingItem = { id: string; title: string };
+
+export type SavedItemSaveResult =
+  | { ok: true; item: SavedItemListItem }
+  | { ok: false; code: "DUPLICATE"; message: string; existing: SavedItemExistingItem }
+  | { ok: false; code: "VALIDATION" | "NOT_FOUND" | "UNAUTHORIZED"; message: string };
+
+export type SavedItemDeleteResult =
+  | { ok: true }
+  | { ok: false; code: "VALIDATION" | "NOT_FOUND" | "UNAUTHORIZED"; message: string };
+
+export type SavedItemValues = {
+  title?: string | null;
+  url?: string | null;
+  note?: string | null;
+};
+
+const getOwnerUserId = async () => {
+  const user = await requireActionUser();
+
+  return user.id;
+};
+
+const unauthorized = (): { ok: false; code: "UNAUTHORIZED"; message: string } => ({
+  ok: false,
+  code: "UNAUTHORIZED",
+  message: "Authentication required",
+});
+
+const isUniqueConstraintError = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+
+const normalizeTitle = (value: string | null | undefined) => {
+  const title = (value ?? "").trim();
+
+  if (!title) return { ok: false as const, message: "Title is required" };
+  if (title.length > TITLE_MAX_LENGTH)
+    return { ok: false as const, message: `Title must be ${TITLE_MAX_LENGTH} characters or fewer` };
+
+  return { ok: true as const, title };
+};
+
+const normalizeUrl = (value: string | null | undefined) => {
+  const url = (value ?? "").trim();
+
+  if (!url) return { ok: false as const, message: "URL is required" };
+  if (url.length > URL_MAX_LENGTH)
+    return { ok: false as const, message: `URL must be ${URL_MAX_LENGTH} characters or fewer` };
+
+  const identity = getSavedItemKey(url);
+
+  if (!identity) return { ok: false as const, message: "URL must be a valid http or https address" };
+
+  return { ok: true as const, url, ...identity };
+};
+
+const normalizeNote = (value: string | null | undefined) => {
+  const note = (value ?? "").trim();
+
+  if (!note) return { ok: true as const, note: null };
+  if (note.length > NOTE_MAX_LENGTH)
+    return { ok: false as const, message: `Note must be ${NOTE_MAX_LENGTH} characters or fewer` };
+
+  return { ok: true as const, note };
+};
+
+const duplicate = (existing: SavedItemExistingItem): SavedItemSaveResult => ({
+  ok: false,
+  code: "DUPLICATE",
+  message: `This link is already saved as "${existing.title}"`,
+  existing,
+});
+
+// Newest first: the list doubles as the owner's inbox, so the last thing they
+// captured is the first thing they see.
+export const getOwnerSavedItems = async (): Promise<SavedItemListItem[]> => {
+  const userId = await getOwnerUserId();
+  const { default: prisma } = await import("@/lib/prisma");
+
+  return prisma.savedItem.findMany({
+    where: { userId },
+    select: savedItemListSelect,
+    orderBy: [{ createdAt: "desc" }],
+  });
+};
+
+export const createSavedItem = async (values: SavedItemValues): Promise<SavedItemSaveResult> => {
+  try {
+    const userId = await getOwnerUserId();
+    const title = normalizeTitle(values.title);
+
+    if (!title.ok) return { ok: false, code: "VALIDATION", message: title.message };
+
+    const url = normalizeUrl(values.url);
+
+    if (!url.ok) return { ok: false, code: "VALIDATION", message: url.message };
+
+    const note = normalizeNote(values.note);
+
+    if (!note.ok) return { ok: false, code: "VALIDATION", message: note.message };
+
+    const { default: prisma } = await import("@/lib/prisma");
+    const existing = await prisma.savedItem.findUnique({
+      where: { userId_normalizedKey: { userId, normalizedKey: url.key } },
+      select: { id: true, title: true },
+    });
+
+    if (existing) return duplicate(existing);
+
+    try {
+      const item = await prisma.savedItem.create({
+        data: {
+          title: title.title,
+          url: url.url,
+          note: note.note,
+          normalizedKey: url.key,
+          type: url.type,
+          userId,
+        },
+        select: savedItemListSelect,
+      });
+
+      revalidatePath("/my/saved");
+
+      return { ok: true, item };
+    } catch (error) {
+      // A concurrent capture of the same link loses the race on the unique
+      // constraint; it is still a duplicate, not a failure.
+      if (!isUniqueConstraintError(error)) throw error;
+
+      const racedExisting = await prisma.savedItem.findUnique({
+        where: { userId_normalizedKey: { userId, normalizedKey: url.key } },
+        select: { id: true, title: true },
+      });
+
+      return racedExisting
+        ? duplicate(racedExisting)
+        : { ok: false, code: "VALIDATION", message: "This link is already saved" };
+    }
+  } catch (error) {
+    if (error instanceof AuthorizationError) return unauthorized();
+
+    throw error;
+  }
+};
+
+export const updateSavedItem = async ({
+  id,
+  ...values
+}: SavedItemValues & { id?: string | null }): Promise<SavedItemSaveResult> => {
+  try {
+    const userId = await getOwnerUserId();
+    const itemId = (id ?? "").trim();
+
+    if (!itemId) return { ok: false, code: "VALIDATION", message: "Saved item id is required" };
+
+    const { default: prisma } = await import("@/lib/prisma");
+    const existingItem = await prisma.savedItem.findFirst({
+      where: { id: itemId, userId },
+      select: { id: true },
+    });
+
+    if (!existingItem) return { ok: false, code: "NOT_FOUND", message: "Saved item not found" };
+
+    const title = normalizeTitle(values.title);
+
+    if (!title.ok) return { ok: false, code: "VALIDATION", message: title.message };
+
+    const url = normalizeUrl(values.url);
+
+    if (!url.ok) return { ok: false, code: "VALIDATION", message: url.message };
+
+    const note = normalizeNote(values.note);
+
+    if (!note.ok) return { ok: false, code: "VALIDATION", message: note.message };
+
+    // The key is recomputed on every URL write. A collision is refused instead
+    // of merged, and the edited row keeps its previous URL and key.
+    const conflicting = await prisma.savedItem.findFirst({
+      where: { userId, normalizedKey: url.key, NOT: { id: existingItem.id } },
+      select: { id: true, title: true },
+    });
+
+    if (conflicting) return duplicate(conflicting);
+
+    try {
+      const item = await prisma.savedItem.update({
+        where: { id: existingItem.id },
+        data: {
+          title: title.title,
+          url: url.url,
+          note: note.note,
+          normalizedKey: url.key,
+          type: url.type,
+        },
+        select: savedItemListSelect,
+      });
+
+      revalidatePath("/my/saved");
+
+      return { ok: true, item };
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+
+      const racedExisting = await prisma.savedItem.findFirst({
+        where: { userId, normalizedKey: url.key, NOT: { id: existingItem.id } },
+        select: { id: true, title: true },
+      });
+
+      return racedExisting
+        ? duplicate(racedExisting)
+        : { ok: false, code: "VALIDATION", message: "This link is already saved" };
+    }
+  } catch (error) {
+    if (error instanceof AuthorizationError) return unauthorized();
+
+    throw error;
+  }
+};
+
+export const deleteSavedItem = async (id: string | null | undefined): Promise<SavedItemDeleteResult> => {
+  try {
+    const userId = await getOwnerUserId();
+    const itemId = (id ?? "").trim();
+
+    if (!itemId) return { ok: false, code: "VALIDATION", message: "Saved item id is required" };
+
+    const { default: prisma } = await import("@/lib/prisma");
+    const existingItem = await prisma.savedItem.findFirst({
+      where: { id: itemId, userId },
+      select: { id: true },
+    });
+
+    if (!existingItem) return { ok: false, code: "NOT_FOUND", message: "Saved item not found" };
+
+    await prisma.savedItem.delete({ where: { id: existingItem.id } });
+
+    revalidatePath("/my/saved");
+
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof AuthorizationError) return unauthorized();
+
+    throw error;
+  }
+};

@@ -5,6 +5,7 @@
     "myWorkouts": "My workouts",
     "myGear": "My gear",
     "myPlaces": "My places",
+    "mySaved": "Saved",
     "sourceAliases": "Source names"
   },
   "places": {
@@ -38,5 +39,38 @@
     "pickerLabel": "Start from a saved place",
     "pickerEmpty": "You have no saved places yet.",
     "pickerEmptyLink": "Add one on My places"
+  },
+  "saved": {
+    "add": "Add saved item",
+    "addTitle": "Save a link",
+    "addDescription": "Give the link a title and, if you want, a note.",
+    "editTitle": "Edit saved item",
+    "editDescription": "Change the title, the link, or the note.",
+    "title": "Title",
+    "titlePlaceholder": "What is this link?",
+    "url": "URL",
+    "urlPlaceholder": "https://",
+    "note": "Note",
+    "notePlaceholder": "Why you saved it (optional)",
+    "titleRequired": "Title is required",
+    "titleTooLong": "Title must be 200 characters or fewer",
+    "urlRequired": "URL is required",
+    "urlTooLong": "URL must be 2048 characters or fewer",
+    "urlInvalid": "Enter a valid http or https address",
+    "noteTooLong": "Note must be 2000 characters or fewer",
+    "added": "Saved on",
+    "edit": "Edit saved item",
+    "delete": "Delete saved item",
+    "deleteTitle": "Delete saved item?",
+    "deleteDescription": "This will remove \"{{title}}\" from your saved items.",
+    "deleted": "Saved item deleted",
+    "notFound": "Saved item not found",
+    "created": "Link saved",
+    "updated": "Saved item updated",
+    "duplicate": "This link is already saved as \"{{title}}\".",
+    "empty": "You have no saved items yet. Save a link you want to come back to.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "create": "Save link"
   }
 }

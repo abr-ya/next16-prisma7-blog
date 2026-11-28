@@ -1,0 +1,210 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "next/navigation";
+import { useT } from "next-i18next/client";
+import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { createSavedItem, updateSavedItem, type SavedItemListItem } from "@/app/_data/saved-items";
+import { workspaceNamespace } from "@/app/i18n/settings";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  Input,
+  Spinner,
+} from "@/components/index";
+import { getSavedItemKey } from "@/lib/saved-item-key";
+
+// feature-162: one dialog covers capture and edit. A duplicate is rendered
+// inline and names the item that already holds the link, so the owner can
+// correct the URL instead of wondering why nothing happened; the dialog stays
+// open with the typed values intact.
+
+type SavedItemFormValues = {
+  title: string;
+  url: string;
+  note: string;
+};
+
+const emptyValues: SavedItemFormValues = {
+  title: "",
+  url: "",
+  note: "",
+};
+
+type SavedItemFormDialogProps = {
+  item: SavedItemListItem | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormDialogProps) => {
+  const router = useRouter();
+  const { t } = useT(workspaceNamespace);
+  const isEdit = Boolean(item);
+  const [duplicateTitle, setDuplicateTitle] = useState<string | null>(null);
+
+  const formSchema = useMemo(
+    () =>
+      z.object({
+        title: z
+          .string()
+          .trim()
+          .min(1, { message: t("saved.titleRequired") })
+          .max(200, { message: t("saved.titleTooLong") }),
+        url: z
+          .string()
+          .trim()
+          .min(1, { message: t("saved.urlRequired") })
+          .max(2048, { message: t("saved.urlTooLong") })
+          .refine((value) => getSavedItemKey(value) !== null, { message: t("saved.urlInvalid") }),
+        note: z.string().max(2000, { message: t("saved.noteTooLong") }),
+      }),
+    [t],
+  );
+
+  const form = useForm<SavedItemFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: emptyValues,
+    mode: "onBlur",
+  });
+
+  useEffect(() => {
+    if (!open) return;
+
+    form.reset(item ? { title: item.title, url: item.url, note: item.note ?? "" } : emptyValues);
+  }, [open, item, form]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    onOpenChange(nextOpen);
+
+    if (!nextOpen) {
+      setDuplicateTitle(null);
+      form.reset(emptyValues);
+    }
+  };
+
+  const onSubmit = async (data: SavedItemFormValues) => {
+    setDuplicateTitle(null);
+
+    const result =
+      isEdit && item
+        ? await updateSavedItem({ id: item.id, title: data.title, url: data.url, note: data.note })
+        : await createSavedItem({ title: data.title, url: data.url, note: data.note });
+
+    if (!result.ok) {
+      if (result.code === "DUPLICATE") {
+        setDuplicateTitle(result.existing.title);
+
+        return;
+      }
+
+      toast.error(result.message);
+
+      return;
+    }
+
+    toast.success(isEdit ? t("saved.updated") : t("saved.created"));
+    router.refresh();
+    handleOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? t("saved.editTitle") : t("saved.addTitle")}</DialogTitle>
+          <DialogDescription>{isEdit ? t("saved.editDescription") : t("saved.addDescription")}</DialogDescription>
+        </DialogHeader>
+
+        <Form {...form}>
+          <form className="flex flex-col gap-4" onSubmit={form.handleSubmit(onSubmit)}>
+            <FormField
+              control={form.control}
+              name="title"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t("saved.title")}</FormLabel>
+                  <FormControl>
+                    <Input placeholder={t("saved.titlePlaceholder")} {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="url"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t("saved.url")}</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder={t("saved.urlPlaceholder")}
+                      inputMode="url"
+                      {...field}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setDuplicateTitle(null);
+                      }}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="note"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t("saved.note")}</FormLabel>
+                  <FormControl>
+                    <textarea
+                      className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 dark:bg-input/30 min-h-20 w-full min-w-0 rounded-md border bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
+                      rows={3}
+                      placeholder={t("saved.notePlaceholder")}
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {duplicateTitle ? (
+              <p className="text-destructive text-sm">{t("saved.duplicate", { title: duplicateTitle })}</p>
+            ) : null}
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+                {t("saved.cancel")}
+              </Button>
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? <Spinner /> : null}
+                {isEdit ? t("saved.save") : t("saved.create")}
+              </Button>
+            </div>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default SavedItemFormDialog;

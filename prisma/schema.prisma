@@ -49,6 +49,8 @@ model User {
   favoritePlaces                 FavoritePlace[]
   // feature-161: the owner's display names for raw GPX source strings.
   sourceAliases                  TrackSourceAlias[]
+  // feature-162: the private links this owner captured for later.
+  savedItems                     SavedItem[]
   photos                         Photo[]
   photoLikes                     PhotoLike[]
   trustChangesReceived           TrustChangeLog[]  @relation("TrustChangeLogTarget")
@@ -708,6 +710,8 @@ model FileAsset {
   track       Track?
   route       Route?
   photoImages PhotoImage[]
+  // feature-162: the private captures that use this asset as their preview.
+  savedItems  SavedItem[]
   // feature-142: the secondary-geometry row that references this file.
   trackGeometry TrackGeometry?
   uploadedAt  DateTime            @default(now())
@@ -748,6 +752,37 @@ model LinksToPosts {
 }
 
 // Link - finish
+
+// Saved items - start
+// feature-162: a private capture, not a publication. The owner keeps one title,
+// one URL, and an optional note; `normalizedKey` is what makes a repeated
+// capture collapse instead of duplicating, and it is unique per owner. The
+// image column is reserved for the next slice and is written by nothing yet.
+enum SavedItemType {
+  GENERIC
+  VIDEO
+}
+
+model SavedItem {
+  id               String        @id @default(uuid())
+  title            String
+  url              String
+  note             String?
+  normalizedKey    String
+  type             SavedItemType @default(GENERIC)
+  imageFileAssetId String?
+  imageFileAsset   FileAsset?    @relation(fields: [imageFileAssetId], references: [id], onDelete: SetNull)
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([userId, normalizedKey])
+  @@index([userId, createdAt])
+  @@index([userId, type])
+}
+
+// Saved items - finish
 
 // Video - start
 enum VideoVisibility {
