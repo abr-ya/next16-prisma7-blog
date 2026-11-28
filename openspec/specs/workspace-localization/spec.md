@@ -2,18 +2,18 @@
 
 ## Purpose
 
-Keeps the owner workspace readable in the interface language the user chose, covering the account-menu entries, the four `/my/*` page titles, and the shared table and confirmation controls those pages render.
+Keeps the owner workspace readable in the interface language the user chose, covering the account-menu entries, the five `/my/*` page titles (including `/my/saved`), and the shared table and confirmation controls those pages render.
 
 ## Requirements
 
 ### Requirement: Owner workspace navigation and page titles follow the interface language
 
-The signed-in user menu SHALL render its **Profile**, **My tracks**, **My routes**, **My workouts**, and **My gear** entries and its avatar alternative text from localized resources in the active interface language. The four owner pages (`/my/tracks`, `/my/workouts`, `/my/gear`, `/my/routes`) SHALL render their visible page title in that same language. English and Russian SHALL both provide a value for every key, and database-backed content such as track, gear, and route names SHALL remain untranslated.
+The signed-in user menu SHALL render its **Profile**, **My tracks**, **My routes**, **My workouts**, **My gear**, and **Saved** entries and its avatar alternative text in the active interface language. The five owner pages (`/my/tracks`, `/my/workouts`, `/my/gear`, `/my/routes`, `/my/saved`) SHALL render their page title in that language. English and Russian SHALL provide every key, and stored track, gear, route, and saved-item names SHALL stay untranslated.
 
 #### Scenario: English interface shows English workspace labels
 
 - **WHEN** a signed-in user opens the account menu with English selected
-- **THEN** the entries read Profile, My tracks, My routes, My workouts, and My gear
+- **THEN** the entries read Profile, My tracks, My routes, My workouts, My gear, and Saved
 - **AND** each owner page heading reads its English title
 
 #### Scenario: Russian interface shows Russian workspace labels
@@ -21,7 +21,7 @@ The signed-in user menu SHALL render its **Profile**, **My tracks**, **My routes
 - **WHEN** a signed-in user switches the interface to Russian and opens the account menu
 - **THEN** the entries and the avatar alternative text are Russian
 - **AND** each owner page heading is Russian
-- **AND** a track, gear item, or route created with an English name still shows that name unchanged
+- **AND** a track, gear item, route, or saved item created with an English name still shows that name unchanged
 
 #### Scenario: Language change applies to the workspace
 
