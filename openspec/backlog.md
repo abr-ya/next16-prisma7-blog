@@ -151,9 +151,7 @@ These candidates track the hikes/tracks/photos initiative as small increments. T
 
 ## P0 Now
 
-| Status | Candidate | Area | Summary |
-| --- | --- | --- | --- |
-| In Progress | feature-163-outdoor-my-trips-page | outdoor/trips | Add a private `/my/trips` page from the user menu where a signed-in user lists and manages only their own Draft and Published trips. Extract shared trip form fields and validation (title, slug, description, dates, type, status) from the current admin dialog so owner and admin dialog wrappers reuse them; preserve server-side ownership, trust, quota, and administrator cross-user boundaries. |
+No candidate is promoted right now; pick the next slice from `P1 Soon`.
 
 **Planned order for workout drafts:** `feature-149-outdoor-my-track-detail-page` is a medium-priority slice: it gives every owned track a real detail page, including `PENDING` drafts, and becomes the home for the `feature-142` attach/change-route control on drafts. `feature-141` (drafts + `privateNote`) shipped and archived on 2026-11-08. `feature-142` (route-primary swap) shipped and archived on 2026-11-15; `feature-143` (extra files) shipped on 2026-11-20; the primary-file choice follows as a P1 candidate. A route is always primary; route-as-secondary stays out of scope. `feature-144` (moving time) is independent and can follow in any order relative to 142/143. `feature-145` (private-note edit) is a small follow-up to `feature-141` and can ship immediately. `feature-146` (quick walk from a route) is a small independent follow-up to the quick walk dialog.
 
