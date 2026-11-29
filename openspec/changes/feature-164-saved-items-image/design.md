@@ -76,8 +76,8 @@ The route currently sets `Cache-Control: public, max-age=604800, stale-while-rev
 
 ## Rendering
 
-- Owner image: `/files/<id>/thumbnail` is same-origin, so `next/image` needs no `remotePatterns` entry and the request passes the owner check.
-- Derived video thumbnail: `getYouTubeThumbnailUrl` already returns `https://i.ytimg.com/vi/<id>/hqdefault.jpg`, and `i.ytimg.com` is an allowed `next/image` host.
+- Owner image: a plain `<img>` pointed at `/files/<id>/thumbnail`. The route authorizes the browser session, and the Next image optimizer fetches the URL server-side without those cookies, so `next/image` would receive a 403. The same choice is already made in the hike photo gallery.
+- Derived video thumbnail: a plain `<img>` with `getYouTubeThumbnailUrl`, which returns `https://i.ytimg.com/vi/<id>/hqdefault.jpg`; `i.ytimg.com` is already an allowed `next/image` host if optimization is wanted later.
 - Generic item without an image: a neutral placeholder icon, no network request.
 - The row shows a fixed-size thumbnail; the detail view shows the larger preview.
 

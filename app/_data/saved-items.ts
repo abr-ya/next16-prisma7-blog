@@ -24,6 +24,12 @@ const savedItemListSelect = {
   title: true,
   url: true,
   note: true,
+  type: true,
+  imageFileAsset: {
+    select: {
+      id: true,
+    },
+  },
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.SavedItemSelect;
@@ -49,6 +55,9 @@ export type SavedItemValues = {
   title?: string | null;
   url?: string | null;
   note?: string | null;
+  // feature-164: omitted keeps the current image, null clears it, a string
+  // names one of the owner's active PREVIEW_IMAGE assets.
+  imageFileAssetId?: string | null;
 };
 
 const getOwnerUserId = async () => {
@@ -219,6 +228,39 @@ export const updateSavedItem = async ({
 
     if (conflicting) return duplicate(conflicting);
 
+    // feature-164: the image changes only when the caller sends the field.
+    // A value must be one of the owner's active preview assets, so a crafted
+    // id cannot point the row at somebody else's file.
+    let nextImageFileAssetId: string | null | undefined;
+
+    if (values.imageFileAssetId !== undefined) {
+      const requestedImageFileAssetId = values.imageFileAssetId?.trim() ?? "";
+
+      if (!requestedImageFileAssetId) {
+        nextImageFileAssetId = null;
+      } else {
+        const imageFileAsset = await prisma.fileAsset.findFirst({
+          where: {
+            id: requestedImageFileAssetId,
+            ownerUserId: userId,
+            purpose: "PREVIEW_IMAGE",
+            status: "ACTIVE",
+          },
+          select: { id: true },
+        });
+
+        if (!imageFileAsset) {
+          return {
+            ok: false,
+            code: "VALIDATION",
+            message: "Image must be one of your active preview images",
+          };
+        }
+
+        nextImageFileAssetId = imageFileAsset.id;
+      }
+    }
+
     try {
       const item = await prisma.savedItem.update({
         where: { id: existingItem.id },
@@ -228,6 +270,7 @@ export const updateSavedItem = async ({
           note: note.note,
           normalizedKey: url.key,
           type: url.type,
+          ...(nextImageFileAssetId !== undefined ? { imageFileAssetId: nextImageFileAssetId } : {}),
         },
         select: savedItemListSelect,
       });
