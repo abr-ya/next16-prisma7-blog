@@ -1,6 +1,7 @@
 {
   "pages": {
     "myTracks": "My tracks",
+    "myTrips": "My trips",
     "myRoutes": "My routes",
     "myWorkouts": "My workouts",
     "myGear": "My gear",
@@ -39,6 +40,35 @@
     "pickerLabel": "Start from a saved place",
     "pickerEmpty": "You have no saved places yet.",
     "pickerEmptyLink": "Add one on My places"
+  },
+  "myTrips": {
+    "add": "Add trip",
+    "title": "Trip",
+    "dates": "Dates",
+    "type": "Type",
+    "status": "Status",
+    "tracks": "Tracks",
+    "photos": "Photos",
+    "updatedAt": "Updated",
+    "edit": "Edit trip",
+    "open": "Open public page",
+    "delete": "Delete trip",
+    "deleteTitle": "Delete trip?",
+    "deleteDescription": "This will remove \"{{title}}\" from your trips and from the public trip pages.",
+    "deleted": "Trip deleted",
+    "notFound": "Trip not found",
+    "updated": "Trip updated",
+    "createdDraft": "Trip saved as draft",
+    "createdPublished": "Trip published",
+    "empty": "You have no trips yet. Create a draft or publish one.",
+    "typeHiking": "Hiking",
+    "typeMountain": "Mountain",
+    "typeWater": "Water",
+    "typeSki": "Ski",
+    "typeBike": "Bike",
+    "typeOther": "Other",
+    "statusDraft": "Draft",
+    "statusPublished": "Published"
   },
   "saved": {
     "add": "Add saved item",
