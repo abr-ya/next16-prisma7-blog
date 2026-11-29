@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bookmark,
   Dumbbell,
   Fingerprint,
   Footprints,
@@ -108,6 +109,12 @@ export const NavbarUserMenu = ({ userName, userImage }: NavbarUserMenuProps) => 
               <Link href="/my/places" className="flex-row items-center gap-2">
                 <MapPin />
                 {t("myPlaces")}
+              </Link>
+            </NavigationMenuLink>
+            <NavigationMenuLink asChild>
+              <Link href="/my/saved" className="flex-row items-center gap-2">
+                <Bookmark />
+                {t("mySaved")}
               </Link>
             </NavigationMenuLink>
             <NavigationMenuLink asChild>
