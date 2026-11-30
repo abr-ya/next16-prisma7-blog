@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
+import type { SavedItemType } from "@/generated/prisma/enums";
 import { getSavedItemKey } from "@/lib/saved-item-key";
 import { AuthorizationError, requireActionUser } from "@/lib/auth-utils";
 
@@ -18,6 +20,7 @@ import { AuthorizationError, requireActionUser } from "@/lib/auth-utils";
 const TITLE_MAX_LENGTH = 200;
 const URL_MAX_LENGTH = 2048;
 const NOTE_MAX_LENGTH = 2000;
+const CHANNEL_MAX_LENGTH = 120;
 
 const savedItemListSelect = {
   id: true,
@@ -25,6 +28,7 @@ const savedItemListSelect = {
   url: true,
   note: true,
   type: true,
+  typeMeta: true,
   imageFileAsset: {
     select: {
       id: true,
@@ -55,6 +59,10 @@ export type SavedItemValues = {
   title?: string | null;
   url?: string | null;
   note?: string | null;
+  // feature-165: omitted falls back to the URL-derived suggestion on create and
+  // keeps the stored type on update; a provided value is the owner's decision.
+  type?: SavedItemType | null;
+  typeMeta?: unknown;
   // feature-164: omitted keeps the current image, null clears it, a string
   // names one of the owner's active PREVIEW_IMAGE assets.
   imageFileAssetId?: string | null;
@@ -109,6 +117,42 @@ const normalizeNote = (value: string | null | undefined) => {
   return { ok: true as const, note };
 };
 
+const savedItemTypeSchema = z.enum(["GENERIC", "VIDEO"]);
+
+const videoTypeMetaSchema = z
+  .object({
+    channel: z.string().trim().max(CHANNEL_MAX_LENGTH).nullable().optional(),
+  })
+  .strict();
+
+type ParsedTypeMeta = { ok: true; value: { channel: string | null } | null } | { ok: false; message: string };
+
+const parseSavedItemType = (value: unknown): SavedItemType | null => {
+  const parsed = savedItemTypeSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+};
+
+// feature-165: the type is the owner's decision, so a submitted value wins and
+// an omitted one keeps what is stored. Metadata is validated against the type
+// it will be stored under; a payload left over from the previous type is
+// cleared by the caller instead of written under the new type.
+const parseTypeMeta = (type: SavedItemType, value: unknown): ParsedTypeMeta => {
+  if (value === null || value === undefined) return { ok: true, value: null };
+
+  if (type === "GENERIC") return { ok: false, message: "Generic saved items carry no type metadata" };
+
+  const parsed = videoTypeMetaSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid video metadata" };
+  }
+
+  const channel = parsed.data.channel?.trim();
+
+  return { ok: true, value: { channel: channel ? channel : null } };
+};
+
 const duplicate = (existing: SavedItemExistingItem): SavedItemSaveResult => ({
   ok: false,
   code: "DUPLICATE",
@@ -144,6 +188,22 @@ export const createSavedItem = async (values: SavedItemValues): Promise<SavedIte
 
     if (!note.ok) return { ok: false, code: "VALIDATION", message: note.message };
 
+    // feature-165: an omitted type falls back to the suggestion the URL
+    // produces; a submitted one is the owner's decision and wins.
+    let type = url.type;
+
+    if (values.type !== undefined && values.type !== null) {
+      const requestedType = parseSavedItemType(values.type);
+
+      if (!requestedType) return { ok: false, code: "VALIDATION", message: "Invalid saved item type" };
+
+      type = requestedType;
+    }
+
+    const typeMeta = parseTypeMeta(type, values.typeMeta);
+
+    if (!typeMeta.ok) return { ok: false, code: "VALIDATION", message: typeMeta.message };
+
     const { default: prisma } = await import("@/lib/prisma");
     const existing = await prisma.savedItem.findUnique({
       where: { userId_normalizedKey: { userId, normalizedKey: url.key } },
@@ -159,7 +219,8 @@ export const createSavedItem = async (values: SavedItemValues): Promise<SavedIte
           url: url.url,
           note: note.note,
           normalizedKey: url.key,
-          type: url.type,
+          type,
+          ...(typeMeta.value ? { typeMeta: typeMeta.value } : {}),
           userId,
         },
         select: savedItemListSelect,
@@ -202,7 +263,7 @@ export const updateSavedItem = async ({
     const { default: prisma } = await import("@/lib/prisma");
     const existingItem = await prisma.savedItem.findFirst({
       where: { id: itemId, userId },
-      select: { id: true },
+      select: { id: true, type: true },
     });
 
     if (!existingItem) return { ok: false, code: "NOT_FOUND", message: "Saved item not found" };
@@ -218,6 +279,39 @@ export const updateSavedItem = async ({
     const note = normalizeNote(values.note);
 
     if (!note.ok) return { ok: false, code: "VALIDATION", message: note.message };
+
+    // feature-165: an omitted type keeps the stored one; a provided value is
+    // the owner's decision. A type change drops metadata that belonged to the
+    // previous type rather than carrying stale keys forward.
+    let type = existingItem.type;
+    let typeChanged = false;
+
+    if (values.type !== undefined && values.type !== null) {
+      const requestedType = parseSavedItemType(values.type);
+
+      if (!requestedType) return { ok: false, code: "VALIDATION", message: "Invalid saved item type" };
+
+      typeChanged = requestedType !== existingItem.type;
+      type = requestedType;
+    }
+
+    let typeMetaUpdate: Prisma.InputJsonObject | typeof Prisma.DbNull | undefined;
+
+    if (values.typeMeta !== undefined) {
+      const parsedMeta = parseTypeMeta(type, values.typeMeta);
+
+      if (!parsedMeta.ok) {
+        if (typeChanged) {
+          typeMetaUpdate = Prisma.DbNull;
+        } else {
+          return { ok: false, code: "VALIDATION", message: parsedMeta.message };
+        }
+      } else {
+        typeMetaUpdate = parsedMeta.value ?? Prisma.DbNull;
+      }
+    } else if (typeChanged) {
+      typeMetaUpdate = Prisma.DbNull;
+    }
 
     // The key is recomputed on every URL write. A collision is refused instead
     // of merged, and the edited row keeps its previous URL and key.
@@ -269,7 +363,8 @@ export const updateSavedItem = async ({
           url: url.url,
           note: note.note,
           normalizedKey: url.key,
-          type: url.type,
+          type,
+          ...(typeMetaUpdate !== undefined ? { typeMeta: typeMetaUpdate } : {}),
           ...(nextImageFileAssetId !== undefined ? { imageFileAssetId: nextImageFileAssetId } : {}),
         },
         select: savedItemListSelect,
