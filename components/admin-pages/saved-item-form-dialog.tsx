@@ -25,8 +25,14 @@ import {
   FormLabel,
   FormMessage,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Spinner,
 } from "@/components/index";
+import type { SavedItemType } from "@/generated/prisma/enums";
 import { getSavedItemKey } from "@/lib/saved-item-key";
 
 // feature-162: one dialog covers capture and edit. A duplicate is rendered
@@ -46,6 +52,16 @@ const emptyValues: SavedItemFormValues = {
   note: "",
 };
 
+// feature-165: the stored metadata is a JSON object; only a string channel is
+// meaningful, and anything else reads as an empty field.
+const readChannel = (meta: unknown) => {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return "";
+
+  const channel = (meta as { channel?: unknown }).channel;
+
+  return typeof channel === "string" ? channel : "";
+};
+
 type SavedItemFormDialogProps = {
   item: SavedItemListItem | null;
   open: boolean;
@@ -62,6 +78,11 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
   // action distinguishes a cleared image from a field the caller never sent.
   const [imageOverride, setImageOverride] = useState<string | null | undefined>(undefined);
   const imageFileAssetId = imageOverride === undefined ? (item?.imageFileAsset?.id ?? null) : imageOverride;
+  // feature-165: the type follows the URL suggestion until the owner picks one,
+  // and on edit the stored type is the starting point. Channel text is local
+  // too; both reset when the dialog closes so reopening starts clean.
+  const [typeChoice, setTypeChoice] = useState<SavedItemType | null>(null);
+  const [channelChoice, setChannelChoice] = useState<string | null>(null);
 
   const formSchema = useMemo(
     () =>
@@ -88,6 +109,13 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
     mode: "onBlur",
   });
 
+  // feature-165: derived rather than copied into state, so the suggestion
+  // follows a typed URL without an effect writing state on every keystroke.
+  const urlValue = form.watch("url");
+  const suggestedType: SavedItemType = getSavedItemKey(urlValue)?.type ?? item?.type ?? "GENERIC";
+  const type: SavedItemType = typeChoice ?? (item ? item.type : suggestedType);
+  const channel = channelChoice ?? readChannel(item?.typeMeta);
+
   useEffect(() => {
     if (!open) return;
 
@@ -100,12 +128,16 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
     if (!nextOpen) {
       setDuplicateTitle(null);
       setImageOverride(undefined);
+      setTypeChoice(null);
+      setChannelChoice(null);
       form.reset(emptyValues);
     }
   };
 
   const onSubmit = async (data: SavedItemFormValues) => {
     setDuplicateTitle(null);
+
+    const typeMeta = type === "VIDEO" ? { channel: channel.trim() || null } : null;
 
     const result =
       isEdit && item
@@ -114,9 +146,11 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
             title: data.title,
             url: data.url,
             note: data.note,
+            type,
+            typeMeta,
             imageFileAssetId,
           })
-        : await createSavedItem({ title: data.title, url: data.url, note: data.note });
+        : await createSavedItem({ title: data.title, url: data.url, note: data.note, type, typeMeta });
 
     if (!result.ok) {
       if (result.code === "DUPLICATE") {
@@ -180,6 +214,46 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
                 </FormItem>
               )}
             />
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">{t("saved.type")}</span>
+              <Select
+                value={type}
+                onValueChange={(value) => {
+                  const nextType = value as SavedItemType;
+
+                  setTypeChoice(nextType);
+
+                  // A channel belongs to VIDEO only; switching away clears it
+                  // so a later switch back does not resurrect hidden text.
+                  if (nextType === "GENERIC") setChannelChoice("");
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="GENERIC">{t("saved.typeGeneric")}</SelectItem>
+                  <SelectItem value="VIDEO">{t("saved.typeVideo")}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-sm">{t("saved.typeHint")}</p>
+            </div>
+
+            {type === "VIDEO" ? (
+              <div className="grid gap-1.5">
+                <label className="text-sm font-medium" htmlFor="saved-item-channel">
+                  {t("saved.channel")}
+                </label>
+                <Input
+                  id="saved-item-channel"
+                  maxLength={120}
+                  value={channel}
+                  placeholder={t("saved.channelPlaceholder")}
+                  onChange={(event) => setChannelChoice(event.target.value)}
+                />
+              </div>
+            ) : null}
 
             <FormField
               control={form.control}

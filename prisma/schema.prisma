@@ -770,6 +770,8 @@ model SavedItem {
   note             String?
   normalizedKey    String
   type             SavedItemType @default(GENERIC)
+  // feature-165: per-type payload, `null` for GENERIC and `{ channel }` for VIDEO.
+  typeMeta         Json?
   imageFileAssetId String?
   imageFileAsset   FileAsset?    @relation(fields: [imageFileAssetId], references: [id], onDelete: SetNull)
   userId           String

@@ -38,7 +38,7 @@ export const getYouTubeVideoId = (value: string) => {
       return normalizeVideoId(url.searchParams.get("v"));
     }
 
-    if (["shorts", "embed"].includes(pathParts[0])) {
+    if (["shorts", "embed", "live"].includes(pathParts[0])) {
       return normalizeVideoId(pathParts[1]);
     }
 
