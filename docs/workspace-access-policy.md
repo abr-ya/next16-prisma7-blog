@@ -128,6 +128,10 @@ not an admin-only shell).
 10. Closed (tasks 3.1–3.3): the sidebar separates Personal workspace from Administrator controls and hides the latter for non-admins. Administrator-only route pages redirect before loading protected records (`/admin/md-docs*` and `/admin/video-channels` now guard at the page boundary; photos, files, content tags, and database already did).
 11. Closed (task 2.4): dashboard/category reads are owner-scoped. `getAllContentTags` stays an ungated shared-vocabulary read (tag names are not per-user protected records; governance mutations remain admin-only).
 
+## Rejected interpretations
+
+A blanket `requireAdmin` on the `/admin` layout (candidate `admin-surface-role-guard`, surfaced by research-004) is **not** the policy. The shell is session-gated on purpose because it hosts the personal workspace, and every administrator-only route listed above guards at its own boundary. Re-checked on 2026-11-30: `users`, `content-tags`, `database`, `files`, `md-docs`, `video-channels`, and `track-activity-types` call `requireAdmin` in the page; `/admin/photos` is guarded by `getRequiredAdminUserId` in `app/_data/photos.ts`; and the `U` actions the candidate named (`createPost`, `createLink`, `createVideo`) are owner-scoped by design. `scripts/check-workspace-access-policy.ts` now asserts these boundaries together with video and link ownership, so the same false positive does not return.
+
 ## Unaudited (out of scope here)
 
 Public read surfaces (blog, docs, public trips/videos), better-auth provider
