@@ -8,6 +8,9 @@ export const OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 export const OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE = "8MB";
 export const OUTDOOR_PHOTO_IMAGE_UPLOAD_MIN_COUNT = 1;
 export const OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT = 3;
+export const SAVED_ITEM_IMAGE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+export const SAVED_ITEM_IMAGE_UPLOAD_MAX_SIZE = "4MB";
+export const SAVED_ITEM_IMAGE_UPLOAD_MAX_COUNT = 1;
 
 export const formatFileSize = (bytes: number) => {
   if (bytes < 1024) return `${bytes} B`;

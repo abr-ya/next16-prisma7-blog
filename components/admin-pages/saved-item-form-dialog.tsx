@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { createSavedItem, updateSavedItem, type SavedItemListItem } from "@/app/_data/saved-items";
 import { workspaceNamespace } from "@/app/i18n/settings";
+import { SavedItemImageControl } from "@/components/admin-pages/saved-item-image-control";
 import {
   Button,
   Dialog,
@@ -56,6 +57,11 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
   const { t } = useT(workspaceNamespace);
   const isEdit = Boolean(item);
   const [duplicateTitle, setDuplicateTitle] = useState<string | null>(null);
+  // feature-164: undefined means "use the item's stored image", null means the
+  // owner removed it, and a string is a freshly uploaded asset. The update
+  // action distinguishes a cleared image from a field the caller never sent.
+  const [imageOverride, setImageOverride] = useState<string | null | undefined>(undefined);
+  const imageFileAssetId = imageOverride === undefined ? (item?.imageFileAsset?.id ?? null) : imageOverride;
 
   const formSchema = useMemo(
     () =>
@@ -93,6 +99,7 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
 
     if (!nextOpen) {
       setDuplicateTitle(null);
+      setImageOverride(undefined);
       form.reset(emptyValues);
     }
   };
@@ -102,7 +109,13 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
 
     const result =
       isEdit && item
-        ? await updateSavedItem({ id: item.id, title: data.title, url: data.url, note: data.note })
+        ? await updateSavedItem({
+            id: item.id,
+            title: data.title,
+            url: data.url,
+            note: data.note,
+            imageFileAssetId,
+          })
         : await createSavedItem({ title: data.title, url: data.url, note: data.note });
 
     if (!result.ok) {
@@ -186,6 +199,8 @@ export const SavedItemFormDialog = ({ item, open, onOpenChange }: SavedItemFormD
                 </FormItem>
               )}
             />
+
+            {isEdit ? <SavedItemImageControl assetId={imageFileAssetId} onChange={setImageOverride} /> : null}
 
             {duplicateTitle ? (
               <p className="text-destructive text-sm">{t("saved.duplicate", { title: duplicateTitle })}</p>

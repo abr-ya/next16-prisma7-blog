@@ -5,7 +5,8 @@ import { getFileAssetForThumbnail } from "@/app/_data/files";
 export const runtime = "nodejs";
 
 const THUMBNAIL_MAX_EDGE_PX = 640;
-const THUMBNAIL_CACHE_CONTROL = "public, max-age=604800, stale-while-revalidate=86400";
+const THUMBNAIL_PUBLIC_CACHE_CONTROL = "public, max-age=604800, stale-while-revalidate=86400";
+const THUMBNAIL_PRIVATE_CACHE_CONTROL = "private, max-age=3600";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ fileId: string }> }) {
   let stage = "start";
@@ -16,7 +17,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     ({ fileId } = await params);
 
     stage = "file-access";
-    const fileAsset = await getFileAssetForThumbnail(fileId);
+    const { fileAsset, publicCache } = await getFileAssetForThumbnail(fileId);
 
     stage = "provider-fetch";
     const providerResponse = await fetch(fileAsset.url);
@@ -48,7 +49,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const headers = new Headers();
     headers.set("Content-Type", "image/webp");
     headers.set("Content-Length", String(thumbnailBytes.byteLength));
-    headers.set("Cache-Control", THUMBNAIL_CACHE_CONTROL);
+    headers.set("Cache-Control", publicCache ? THUMBNAIL_PUBLIC_CACHE_CONTROL : THUMBNAIL_PRIVATE_CACHE_CONTROL);
     headers.set("Content-Disposition", `inline; filename="${encodeURIComponent(`${fileAsset.name}.webp`)}"`);
 
     return new NextResponse(new Uint8Array(thumbnailBytes), {

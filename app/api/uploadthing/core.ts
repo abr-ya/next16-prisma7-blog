@@ -8,6 +8,8 @@ import {
   GENERAL_FILE_UPLOAD_MAX_SIZE,
   OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT,
   OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE,
+  SAVED_ITEM_IMAGE_UPLOAD_MAX_COUNT,
+  SAVED_ITEM_IMAGE_UPLOAD_MAX_SIZE,
   TRACK_GPX_UPLOAD_MAX_SIZE,
 } from "@/lib/file-upload-limits";
 import { validateGpxContent, validateGpxUploadMetadata } from "@/lib/gpx-validation";
@@ -203,6 +205,46 @@ export const ourFileRouter = {
       } catch (err) {
         console.error("Failed to record outdoor photo image file asset:", err);
         throw new UploadThingError("Failed to record outdoor photo image");
+      }
+    }),
+  // feature-164: the owner image of a saved item. One image, private, recorded
+  // as PREVIEW_IMAGE so the thumbnail route can treat it separately from a
+  // published outdoor photo.
+  savedItemImageUploader: f({
+    image: {
+      maxFileSize: SAVED_ITEM_IMAGE_UPLOAD_MAX_SIZE,
+      maxFileCount: SAVED_ITEM_IMAGE_UPLOAD_MAX_COUNT,
+    },
+  })
+    .middleware(async ({ req, files }) => {
+      const session = await getUploadSession(req);
+      const incomingBytes = files.reduce((sum, file) => sum + file.size, 0);
+      const allowed = await canUserUploadGeneralFiles(session.user.id, incomingBytes);
+
+      if (!allowed) {
+        throw new UploadThingError("File storage limit reached");
+      }
+
+      return { userId: session.user.id };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      try {
+        const fileAsset = await recordUploadThingFileAsset({
+          userId: metadata.userId,
+          fileKey: file.key,
+          customId: file.customId,
+          url: file.ufsUrl,
+          name: file.name,
+          mimeType: file.type,
+          sizeBytes: file.size,
+          purpose: "PREVIEW_IMAGE",
+          visibility: "PRIVATE",
+        });
+
+        return { fileAssetId: fileAsset.id };
+      } catch (err) {
+        console.error("Failed to record saved item image file asset:", err);
+        throw new UploadThingError(err instanceof Error ? err.message : "Failed to record saved item image");
       }
     }),
 } satisfies FileRouter;

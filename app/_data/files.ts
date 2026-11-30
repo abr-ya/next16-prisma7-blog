@@ -6,7 +6,7 @@ import type { FileAsset } from "@/generated/prisma/client";
 import type { FileAssetPurpose, FileAssetStatus, FileAssetVisibility } from "@/generated/prisma/enums";
 import { authSession } from "@/lib/auth-utils";
 import { hasAdminRole } from "@/lib/auth-roles";
-import { isThumbnailEligibleFileAsset } from "@/lib/file-thumbnail";
+import { isOwnerPreviewImageAsset, isThumbnailEligibleFileAsset } from "@/lib/file-thumbnail";
 import { GENERAL_FILE_USER_STORAGE_LIMIT_BYTES } from "@/lib/file-upload-limits";
 import prisma from "@/lib/prisma";
 
@@ -314,7 +314,10 @@ export const getFileAssetForDownload = async (fileId: string, userId?: string) =
 
 /**
  * Guest-safe thumbnail access for published hike-linked outdoor photo images,
- * plus administrator previews of active outdoor photo images in admin workflows.
+ * the owner of a saved-item image, and administrator previews of active
+ * outdoor photo images in admin workflows. The `publicCache` flag tells the
+ * route whether the response may be cached by a shared cache: only a
+ * published hike photo may, an owner-only asset never.
  */
 export const getFileAssetForThumbnail = async (fileId: string) => {
   const fileAsset = await prisma.fileAsset.findUnique({
@@ -324,22 +327,13 @@ export const getFileAssetForThumbnail = async (fileId: string) => {
     include: publishedHikePhotoImageInclude,
   });
 
-  if (!fileAsset) {
+  // An inactive asset is reported as missing, every other rejection as forbidden.
+  if (!fileAsset || fileAsset.status !== ACTIVE_FILE_STATUS) {
     throw new Error("File not found");
   }
 
-  if (!isThumbnailEligibleFileAsset(fileAsset)) {
-    // Keep the route's existing error codes: an inactive asset is reported as
-    // missing, every other rejection as forbidden.
-    if (fileAsset.status !== ACTIVE_FILE_STATUS) {
-      throw new Error("File not found");
-    }
-
-    throw new Error("Access denied");
-  }
-
-  if (isPublishedHikePhotoImageAsset(fileAsset)) {
-    return fileAsset;
+  if (isPublishedHikePhotoImageAsset(fileAsset) && isThumbnailEligibleFileAsset(fileAsset)) {
+    return { fileAsset, publicCache: true };
   }
 
   const session = await authSession();
@@ -348,16 +342,24 @@ export const getFileAssetForThumbnail = async (fileId: string) => {
     throw new Error("Access denied");
   }
 
+  // feature-164: the owner sees their own saved-item image; anyone else is
+  // refused, and the response is never publicly cacheable.
+  if (isOwnerPreviewImageAsset(fileAsset)) {
+    await assertOwnerOrAdminAccess(fileAsset, session.user.id);
+
+    return { fileAsset, publicCache: false };
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { role: true },
   });
 
-  if (!hasAdminRole(user?.role)) {
+  if (!hasAdminRole(user?.role) || !isThumbnailEligibleFileAsset(fileAsset)) {
     throw new Error("Access denied");
   }
 
-  return fileAsset;
+  return { fileAsset, publicCache: false };
 };
 
 export const logFileDownload = async (fileId: string, userId?: string, ipAddress?: string) => {
