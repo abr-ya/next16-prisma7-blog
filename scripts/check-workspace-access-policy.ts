@@ -44,11 +44,49 @@ assert.match(posts, /await requireOwnerOrAdmin\(existingPost\.userId\);/);
 const tracks = source("app/_data/tracks.ts");
 assert.match(tracks, /where: \{ id, userId \}/);
 
-const hikes = source("app/_data/hikes.ts");
-assert.match(hikes, /where: \{ userId \}/);
-assert.match(hikes, /isAcceptedHikeParticipant\(\{ hikeId, userId: session\.user\.id \}\)/);
+const hikesQueries = source("app/_data/hikes/queries.ts");
+assert.match(hikesQueries, /where: \{ userId \}/);
+assert.match(hikesQueries, /isAcceptedHikeParticipant\(\{ hikeId: hike\.id, userId: session\.user\.id \}\)/);
 
 const photos = source("app/_data/photos.ts");
 assert.match(photos, /const session = await requireAdmin\(\);/);
+assertBefore(photos, "await requireAdmin();", "prisma.", "Admin photo queries");
+
+// Every administrator-only route in docs/workspace-access-policy.md guards at
+// the page boundary (or, for photos, in the query helper it calls) before the
+// protected read. The mixed `/admin` shell itself stays session-gated on
+// purpose: its personal pages are `U` in the matrix.
+assertBefore(
+  source("app/admin/users/page.tsx"),
+  "await requireAdmin();",
+  "getAdminUserDirectory(",
+  "Users directory route",
+);
+assertBefore(
+  source("app/admin/content-tags/page.tsx"),
+  "await requireAdmin();",
+  "getAdminContentTagManagementItems(",
+  "Content tags route",
+);
+assertBefore(source("app/admin/files/page.tsx"), "await requireAdmin();", "listTrackedFileAssets(", "Files route");
+assertBefore(
+  source("app/admin/track-activity-types/page.tsx"),
+  "await requireAdmin();",
+  "getAdminTrackActivityTypes(",
+  "Track activity types route",
+);
+assert.match(source("app/admin/database/page.tsx"), /await requireAdmin\(\);/, "Database route");
+
+// Owner-scoped mutations the matrix assigns to `U`/`O`; a plain session is the
+// correct gate here, and the ownership predicate is what keeps it safe.
+const videos = source("app/_data/videos.ts");
+assert.match(videos, /prisma\.video\.deleteMany\(\{\s*where: \{ id, userId \}/);
+assert.match(videos, /where: \{ id, userId \}/);
+
+const links = source("app/_data/links.ts");
+assert.match(links, /where: \{ userId: session\.user\.id \}/);
+
+const categories = source("app/_data/categories.ts");
+assert.match(categories, /requireOwnerOrAdmin\(existing\.userId\)/);
 
 console.log("Workspace access-policy checks passed.");
