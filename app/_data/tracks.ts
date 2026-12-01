@@ -19,6 +19,11 @@ import { gearFitsActivityType } from "@/lib/gear";
 import { resolveLapVariantRoute } from "@/lib/route-composition.server";
 import { supportsQuickRouteWorkout } from "@/lib/quick-workout";
 import { createSlug } from "@/lib/slug-generator";
+import {
+  getTrackSourceAliasLookup,
+  resolveTrackSourceAliasLabel,
+  type TrackSourceAliasLookup,
+} from "@/lib/track-source-alias-lookup.server";
 import { buildTrackGpxMetadata, fetchTrackGpxContent } from "@/lib/track-gpx-file";
 import { resolveTrackGeometry } from "@/lib/track-geometry";
 import { revalidateTrackPaths } from "@/lib/track-revalidation";
@@ -328,6 +333,8 @@ export type PublicTrack = {
   canChangePrimaryFile: boolean;
   /** feature-160: the parsed recording app and device, when known. */
   sourceInfo: TrackGpxSourceInfo | null;
+  /** feature-166: the owner's alias for the badge source; null for every other viewer. */
+  sourceAliasLabel: string | null;
   /** feature-154: the number of segments in the route's composition. */
   routeSegmentCount: number | null;
   /** feature-154: laps across the composition's MAIN segments. */
@@ -829,13 +836,24 @@ const SECONDARY_TRACK_MAP_TITLE = "Original recording";
 const toSecondaryTrackMapViewModel = (
   metadata: Prisma.JsonValue | null,
   fileAsset: Prisma.FileAssetGetPayload<{ select: typeof publicTrackFileAssetSelect }>,
+  sourceAliasLookup?: TrackSourceAliasLookup | null,
 ): TrackMapViewModel | null => {
   const parsed = readTrackGpxMetadata(metadata);
-  const legendLabel = getTrackLegendLabel({
-    sourceInfo: parsed?.sourceInfo ?? null,
+  const sourceInfo = parsed?.sourceInfo ?? null;
+  const rawLegendLabel = getTrackLegendLabel({
+    sourceInfo,
     timeSource: null,
     isRoute: false,
   });
+  // feature-166: the owner sees the alias on the secondary line too; every
+  // other viewer keeps the raw label.
+  const legendLabel = rawLegendLabel
+    ? (resolveTrackSourceAliasLabel({
+        lookup: sourceAliasLookup,
+        kind: sourceInfo?.deviceName?.trim() ? "DEVICE" : "APP",
+        rawValue: rawLegendLabel,
+      }) ?? rawLegendLabel)
+    : rawLegendLabel;
   const map = toTrackMapViewModel(
     SECONDARY_TRACK_MAP_TITLE,
     metadata,
@@ -872,7 +890,15 @@ const canChangeTrackPrimaryFile = ({
 
 const toPublicTrack = (
   track: PublicTrackRecord | PublicTrackDetailRecord,
-  { includeMapGeometry, viewerId }: { includeMapGeometry: boolean; viewerId?: string | null },
+  {
+    includeMapGeometry,
+    viewerId,
+    sourceAliasLookup,
+  }: {
+    includeMapGeometry: boolean;
+    viewerId?: string | null;
+    sourceAliasLookup?: TrackSourceAliasLookup | null;
+  },
 ): PublicTrack | null => {
   const geometry = resolveTrackGeometry(track);
 
@@ -929,11 +955,32 @@ const toPublicTrack = (
   // feature-160: the source travels with the metadata; the legend label names
   // a manual or route primary as `Manual route`.
   const sourceInfo = parsedState.metadata?.sourceInfo ?? null;
-  const primaryLegendLabel = getTrackLegendLabel({
+  const sourceKind = sourceInfo?.deviceName?.trim() ? "DEVICE" : "APP";
+  // feature-166: the alias is resolved only when the caller supplied the
+  // owner's lookup (the viewer owns the track) and the badge would exist at
+  // all; a manual track shows no source badge, so it must not show an alias
+  // left over from an earlier GPX parse. The page keeps the raw value for the
+  // tooltip.
+  const badgeSourceValue =
+    track.timeSource === "MANUAL" ? null : sourceInfo?.deviceName?.trim() || sourceInfo?.recordingApp?.trim() || null;
+  const sourceAliasLabel = resolveTrackSourceAliasLabel({
+    lookup: sourceAliasLookup,
+    kind: sourceKind,
+    rawValue: badgeSourceValue,
+  });
+  const rawPrimaryLegendLabel = getTrackLegendLabel({
     sourceInfo,
     timeSource: track.timeSource,
     isRoute: Boolean(track.routeId),
   });
+  const primaryLegendLabel =
+    rawPrimaryLegendLabel && rawPrimaryLegendLabel !== "Manual route"
+      ? (resolveTrackSourceAliasLabel({
+          lookup: sourceAliasLookup,
+          kind: sourceKind,
+          rawValue: rawPrimaryLegendLabel,
+        }) ?? rawPrimaryLegendLabel)
+      : rawPrimaryLegendLabel;
 
   return {
     id: track.id,
@@ -963,6 +1010,7 @@ const toPublicTrack = (
     canUpdateParse,
     isParseOutdated: canUpdateParse && isTrackParseOutdated(parsedState),
     sourceInfo,
+    sourceAliasLabel,
     canChangePrimaryFile: Boolean(
       viewerId &&
       viewerId === track.userId &&
@@ -983,7 +1031,7 @@ const toPublicTrack = (
       geometryId: row.id,
       // feature-150: the secondary file's stored parse becomes a dashed
       // "original recording" line beside the primary route map.
-      map: includeMapGeometry ? toSecondaryTrackMapViewModel(row.metadata, row.fileAsset) : null,
+      map: includeMapGeometry ? toSecondaryTrackMapViewModel(row.metadata, row.fileAsset, sourceAliasLookup) : null,
     })),
     parsed:
       parsedState.status === "SUCCESS"
@@ -1175,7 +1223,14 @@ export const getPublicTrackBySlug = async (slug: string, viewerId?: string | nul
     select: publicTrackDetailSelect,
   })) as PublicTrackDetailRecord | null;
 
-  return track ? toPublicTrack(track, { includeMapGeometry: true, viewerId }) : null;
+  if (!track) return null;
+
+  // feature-166: aliases are owner-private, so they are loaded only when the
+  // viewer is the track owner; every other viewer keeps the raw source.
+  const sourceAliasLookup =
+    viewerId && viewerId === track.userId ? await getTrackSourceAliasLookup(track.userId) : null;
+
+  return toPublicTrack(track, { includeMapGeometry: true, viewerId, sourceAliasLookup });
 };
 
 export const createTrack = async (values: TrackActionValues) => {

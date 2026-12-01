@@ -14,10 +14,10 @@
 
 ## 3. Read-time resolution
 
-- [ ] 3.1 In `getPublicTrackBySlug`, load the owner's alias lookup only when `viewerId` equals `track.userId`.
-- [ ] 3.2 Resolve the source badge label (device first, then app) and the primary and secondary legend labels through the lookup, falling back to the raw value.
-- [ ] 3.3 Keep another viewer, an anonymous visitor, and an administrator on the raw value; do not load aliases for them.
-- [ ] 3.4 Keep the `App:` / `Device:` badge prefix and put the raw value in the badge `title`.
+- [x] 3.1 In `getPublicTrackBySlug`, load the owner's alias lookup only when `viewerId` equals `track.userId`.
+- [x] 3.2 Resolve the source badge label (device first, then app) and the primary and secondary legend labels through the lookup, falling back to the raw value.
+- [x] 3.3 Keep another viewer, an anonymous visitor, and an administrator on the raw value; do not load aliases for them.
+- [x] 3.4 Keep the `App:` / `Device:` badge prefix and put the raw value in the badge `title`.
 
 ## 4. Inline rename
 
