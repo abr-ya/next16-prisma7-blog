@@ -8,9 +8,9 @@
 
 ## 2. Management page
 
-- [ ] 2.1 Turn `/my/source-aliases` into an editable page: explanation, **Add source name**, rows grouped into Apps and Devices, empty state.
-- [ ] 2.2 Add the create/edit dialog (kind, raw value read-only on edit, label ≤60) and the delete confirmation reusing the shared hook.
-- [ ] 2.3 Show the raw value next to the label so the owner can see what the alias replaces.
+- [x] 2.1 Turn `/my/source-aliases` into an editable page: explanation, **Add source name**, rows grouped into Apps and Devices, empty state.
+- [x] 2.2 Add the create/edit dialog (kind, raw value read-only on edit, label ≤60) and the delete confirmation reusing the shared hook.
+- [x] 2.3 Show the raw value next to the label so the owner can see what the alias replaces.
 
 ## 3. Read-time resolution
 
@@ -27,7 +27,7 @@
 
 ## 5. Localization
 
-- [ ] 5.1 Add the page, dialog, and action labels to `app/i18n/locales/{en,ru}/workspace.json`, and replace the read-only page copy.
+- [x] 5.1 Add the page, dialog, and action labels to `app/i18n/locales/{en,ru}/workspace.json`, and replace the read-only page copy.
 
 ## 6. Verification
 
