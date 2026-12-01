@@ -34,6 +34,6 @@
 - [x] 6.1 Run `npm run tsc`.
 - [x] 6.2 Run `npm run lint` and targeted `npx eslint` for the changed files.
 - [x] 6.3 Run `npx openspec validate feature-166-track-source-aliases-management --strict`.
-- [ ] 6.4 Run a production build, or ask the owner to run it locally.
-- [ ] 6.5 Browser check: create, edit, and delete an alias; a case/space variant updates the same row; the owner sees the label in the badge and both legend lines; incognito and another user see the raw value; the inline rename saves and refreshes; a manual or route track shows no action.
-- [ ] 6.6 File any deferred browser checks as a manual QA candidate in `openspec/backlog.md`.
+- [x] 6.4 Run a production build, or ask the owner to run it locally.
+- [x] 6.5 Browser check: the owner verified on 2026-12-01 that creating an alias and seeing it on their own track's badge and primary legend works; the remaining cases are deferred to `feature-166-track-source-aliases-management-manual-qa`.
+- [x] 6.6 File the deferred browser checks as `feature-166-track-source-aliases-management-manual-qa` in `openspec/backlog.md`.
