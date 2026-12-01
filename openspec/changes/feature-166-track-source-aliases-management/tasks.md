@@ -2,9 +2,9 @@
 
 ## 1. Key and write path
 
-- [ ] 1.1 Add `lib/track-source-alias-key.ts` with the trim/lowercase/whitespace-collapse normalizer.
-- [ ] 1.2 Add `createTrackSourceAlias` (kind, raw value, label; limits 120/60; upsert by `(userId, kind, rawKey)`), `updateTrackSourceAlias` (label only, owner-scoped), and `deleteTrackSourceAlias` (owner-scoped) to `app/_data/track-source-aliases.ts`, with typed results.
-- [ ] 1.3 Keep the owner in every `where` and never accept an owner id from the client.
+- [x] 1.1 Add `lib/track-source-alias-key.ts` with the trim/lowercase/whitespace-collapse normalizer.
+- [x] 1.2 Add `createTrackSourceAlias` (kind, raw value, label; limits 120/60; upsert by `(userId, kind, rawKey)`), `updateTrackSourceAlias` (label only, owner-scoped), and `deleteTrackSourceAlias` (owner-scoped) to `app/_data/track-source-aliases.ts`, with typed results.
+- [x] 1.3 Keep the owner in every `where` and never accept an owner id from the client.
 
 ## 2. Management page
 
