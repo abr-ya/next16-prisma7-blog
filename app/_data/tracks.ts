@@ -335,6 +335,8 @@ export type PublicTrack = {
   sourceInfo: TrackGpxSourceInfo | null;
   /** feature-166: the owner's alias for the badge source; null for every other viewer. */
   sourceAliasLabel: string | null;
+  /** feature-166: the viewer owns the track and its badge has a source to rename. */
+  canRenameSource: boolean;
   /** feature-154: the number of segments in the route's composition. */
   routeSegmentCount: number | null;
   /** feature-154: laps across the composition's MAIN segments. */
@@ -968,6 +970,9 @@ const toPublicTrack = (
     kind: sourceKind,
     rawValue: badgeSourceValue,
   });
+  // feature-166: the inline rename is offered only to the owner, and only when
+  // there is a parsed source to name.
+  const canRenameSource = Boolean(viewerId && viewerId === track.userId && badgeSourceValue);
   const rawPrimaryLegendLabel = getTrackLegendLabel({
     sourceInfo,
     timeSource: track.timeSource,
@@ -1011,6 +1016,7 @@ const toPublicTrack = (
     isParseOutdated: canUpdateParse && isTrackParseOutdated(parsedState),
     sourceInfo,
     sourceAliasLabel,
+    canRenameSource,
     canChangePrimaryFile: Boolean(
       viewerId &&
       viewerId === track.userId &&

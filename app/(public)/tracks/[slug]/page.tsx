@@ -14,6 +14,7 @@ import { CombinedTrackMap } from "@/components/track-pages/track-map";
 import { TrackPointCleanupButton } from "@/components/track-pages/track-point-cleanup-dialog";
 import { TrackPrivateNoteSection } from "@/components/track-pages/track-private-note-section";
 import { TrackRouteControl } from "@/components/track-pages/track-route-control";
+import { TrackSourceBadge } from "@/components/track-pages/track-source-badge";
 import { authSession } from "@/lib/auth-utils";
 import { formatFileSize } from "@/lib/file-upload-limits";
 import { formatHikeDateRange, formatHikeType } from "@/lib/hikes";
@@ -121,9 +122,13 @@ const TrackPage = async ({ params }: TrackPageProps) => {
             {track.hasPrimaryRoute ? "Route track" : "GPX track"}
           </Badge>
           {sourceBadgeText ? (
-            <Badge variant="outline" title={rawSourceBadgeLabel ?? undefined}>
-              {sourceBadgeText}
-            </Badge>
+            <TrackSourceBadge
+              text={sourceBadgeText}
+              rawValue={rawSourceBadgeLabel ?? ""}
+              kind={track.sourceInfo?.deviceName?.trim() ? "DEVICE" : "APP"}
+              currentLabel={sourceBadgeLabel ?? rawSourceBadgeLabel ?? ""}
+              canRename={track.canRenameSource}
+            />
           ) : null}
           {track.routeLapCount !== null && track.routeLapCount > 0 ? (
             <Badge variant="secondary">

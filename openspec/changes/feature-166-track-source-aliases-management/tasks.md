@@ -21,9 +21,9 @@
 
 ## 4. Inline rename
 
-- [ ] 4.1 Add a client badge component that renders the resolved label, shows **Rename source** only for the owner, and opens a dialog prefilled with the raw value (read-only) and the current label.
-- [ ] 4.2 Save through the upsert action and refresh the route; show no action on a manual or route track with no source.
-- [ ] 4.3 Pass only display data and the track slug across the client boundary; the action resolves the owner.
+- [x] 4.1 Add a client badge component that renders the resolved label, shows **Rename source** only for the owner, and opens a dialog prefilled with the raw value (read-only) and the current label.
+- [x] 4.2 Save through the upsert action and refresh the route; show no action on a manual or route track with no source.
+- [x] 4.3 Pass only display data and the track slug across the client boundary; the action resolves the owner.
 
 ## 5. Localization
 
@@ -31,9 +31,9 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Run `npm run tsc`.
-- [ ] 6.2 Run `npm run lint` and targeted `npx eslint` for the changed files.
-- [ ] 6.3 Run `npx openspec validate feature-166-track-source-aliases-management --strict`.
+- [x] 6.1 Run `npm run tsc`.
+- [x] 6.2 Run `npm run lint` and targeted `npx eslint` for the changed files.
+- [x] 6.3 Run `npx openspec validate feature-166-track-source-aliases-management --strict`.
 - [ ] 6.4 Run a production build, or ask the owner to run it locally.
 - [ ] 6.5 Browser check: create, edit, and delete an alias; a case/space variant updates the same row; the owner sees the label in the badge and both legend lines; incognito and another user see the raw value; the inline rename saves and refreshes; a manual or route track shows no action.
 - [ ] 6.6 File any deferred browser checks as a manual QA candidate in `openspec/backlog.md`.
