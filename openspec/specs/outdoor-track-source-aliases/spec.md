@@ -81,7 +81,7 @@ The system SHALL let a signed-in owner create, edit, and delete source aliases o
 
 ### Requirement: An alias replaces the raw source for its owner
 
-When the owner of a track views that track, the source badge and the map legend SHALL show the owner's alias label for that source instead of the raw value. Every other viewer, including an administrator and an anonymous visitor, SHALL see the raw value. When no alias matches, the raw value SHALL appear. The kind SHALL follow the value that is shown: a device name uses the device alias, an app name uses the app alias.
+When the owner of a track views that track, the source badge, the map legend, and the Extra files row SHALL show the owner's alias label for that source instead of the raw value. Every other viewer, including an administrator and an anonymous visitor, SHALL see the raw value. When no alias matches, the raw value SHALL appear. The kind SHALL follow the value that is shown: a device name uses the device alias, an app name uses the app alias.
 
 #### Scenario: The owner sees the alias in the badge and the legend
 
@@ -116,6 +116,12 @@ When the owner of a track views that track, the source badge and the map legend 
 - **WHEN** the owner stored an app alias and a device alias with the same text
 - **THEN** a track showing the device uses the device alias
 - **AND** a track showing the app uses the app alias
+
+#### Scenario: The owner sees the alias in an extra file row
+
+- **WHEN** the track owner opens a track whose extra file source has a stored alias
+- **THEN** the Extra files row shows the alias label
+- **AND** another viewer's row shows the raw source value
 
 ### Requirement: The owner can rename a source from the track badge
 

@@ -295,6 +295,12 @@ export type PublicTrackFile = {
 export type PublicTrackSecondaryFile = PublicTrackFile & {
   /** feature-143: the geometry row id the owner removes. */
   geometryId: string;
+  /** feature-167: the file's own parsed source, before any alias is applied. */
+  sourceRawLabel: string | null;
+  /** feature-167: which value the source came from. */
+  sourceKind: "APP" | "DEVICE" | null;
+  /** feature-167: the owner's alias when the viewer owns the track, else the raw label. */
+  sourceLabel: string | null;
   map: TrackMapViewModel | null;
 };
 
@@ -835,6 +841,35 @@ const toPublicTrackFile = (
  */
 const SECONDARY_TRACK_MAP_TITLE = "Original recording";
 
+/**
+ * feature-167: the source of one extra file, read from that file's own stored
+ * parse. It never falls back to the primary source, because a secondary can
+ * come from a different device — the fallback produced the wrong label this
+ * slice replaces.
+ */
+const getSecondaryFileSource = (
+  metadata: Prisma.JsonValue | null,
+  sourceAliasLookup?: TrackSourceAliasLookup | null,
+) => {
+  const sourceInfo = readTrackGpxMetadata(metadata)?.sourceInfo ?? null;
+  const sourceRawLabel = sourceInfo?.deviceName?.trim() || sourceInfo?.recordingApp?.trim() || null;
+  const sourceKind: "APP" | "DEVICE" | null = sourceRawLabel
+    ? sourceInfo?.deviceName?.trim()
+      ? "DEVICE"
+      : "APP"
+    : null;
+  const sourceAliasLabel =
+    sourceRawLabel && sourceKind
+      ? resolveTrackSourceAliasLabel({ lookup: sourceAliasLookup, kind: sourceKind, rawValue: sourceRawLabel })
+      : null;
+
+  return {
+    sourceRawLabel,
+    sourceKind,
+    sourceLabel: sourceAliasLabel ?? sourceRawLabel,
+  };
+};
+
 const toSecondaryTrackMapViewModel = (
   metadata: Prisma.JsonValue | null,
   fileAsset: Prisma.FileAssetGetPayload<{ select: typeof publicTrackFileAssetSelect }>,
@@ -1035,6 +1070,7 @@ const toPublicTrack = (
     secondaryFiles: secondaryRows.map((row) => ({
       ...toPublicTrackFile(row.fileAsset, viewerId),
       geometryId: row.id,
+      ...getSecondaryFileSource(row.metadata, sourceAliasLookup),
       // feature-150: the secondary file's stored parse becomes a dashed
       // "original recording" line beside the primary route map.
       map: includeMapGeometry ? toSecondaryTrackMapViewModel(row.metadata, row.fileAsset, sourceAliasLookup) : null,
@@ -3083,6 +3119,63 @@ export const updateTrackParse = async (trackId: string): Promise<UpdateTrackPars
       ok: false,
       code: "INTERNAL",
       message: error instanceof Error ? error.message : "Could not update the track data",
+    };
+  }
+};
+
+export type RefreshTrackExtraFileSourceResult =
+  | { ok: true }
+  | { ok: false; code: "NOT_FOUND" | "INTERNAL"; message: string };
+
+/**
+ * feature-167: reparse one track-owned secondary file so its stored metadata
+ * carries its own source. Only `TrackGeometry.metadata` is written; the primary
+ * geometry, distance, and recording time are untouched, and a failed fetch or
+ * parse leaves the previous metadata in place.
+ */
+export const refreshTrackExtraFileSource = async (geometryId: string): Promise<RefreshTrackExtraFileSourceResult> => {
+  try {
+    const userId = await getRequiredUserId();
+    const normalizedId = (geometryId ?? "").trim();
+
+    if (!normalizedId) return { ok: false, code: "NOT_FOUND", message: "Extra file not found" };
+
+    const { default: prisma } = await import("@/lib/prisma");
+    const geometry = await prisma.trackGeometry.findFirst({
+      where: {
+        id: normalizedId,
+        track: { userId },
+        fileAsset: { purpose: "TRACK_GPX", status: ACTIVE_FILE_STATUS },
+      },
+      select: {
+        id: true,
+        fileAsset: { select: { id: true, fileKey: true, url: true } },
+        track: { select: { slug: true } },
+      },
+    });
+
+    if (!geometry) return { ok: false, code: "NOT_FOUND", message: "Extra file not found" };
+
+    const content = await fetchTrackGpxContent(geometry.fileAsset.url);
+    const metadata = buildTrackGpxMetadata({
+      content,
+      fileAssetId: geometry.fileAsset.id,
+      fileKey: geometry.fileAsset.fileKey,
+    });
+
+    await prisma.trackGeometry.update({
+      where: { id: geometry.id },
+      data: { metadata: metadata as Prisma.InputJsonValue },
+    });
+
+    revalidateTrackDetailPaths(geometry.track.slug);
+
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      code: "INTERNAL",
+      message: error instanceof Error ? error.message : "Could not reparse the extra file",
     };
   }
 };

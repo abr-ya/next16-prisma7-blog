@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileText, Plus, Star, Trash2, Upload } from "lucide-react";
+import { Download, FileText, Plus, RefreshCw, Star, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import { markDiscardedTrackGpxFileAssetsPendingDelete } from "@/app/_actions/fil
 import {
   addTrackExtraFile,
   makeTrackPrimaryFile,
+  refreshTrackExtraFileSource,
   removeTrackExtraFile,
   type PublicTrackSecondaryFile,
 } from "@/app/_data/tracks";
@@ -48,6 +49,8 @@ export const TrackExtraFilesSection = ({
   // feature-159: promoting a secondary file to the primary geometry.
   const [promoteTarget, setPromoteTarget] = useState<PublicTrackSecondaryFile | null>(null);
   const [isPromoting, setIsPromoting] = useState(false);
+  // feature-167: reparsing one extra file's own source metadata.
+  const [reparsingId, setReparsingId] = useState<string | null>(null);
 
   if (files.length === 0 && !canManage) return null;
 
@@ -132,6 +135,25 @@ export const TrackExtraFilesSection = ({
     }
   };
 
+  const handleReparse = async (file: PublicTrackSecondaryFile) => {
+    setReparsingId(file.geometryId);
+
+    try {
+      const result = await refreshTrackExtraFileSource(file.geometryId);
+
+      if (!result.ok) {
+        toast.error(result.message);
+
+        return;
+      }
+
+      toast.success("Extra file reparsed");
+      router.refresh();
+    } finally {
+      setReparsingId(null);
+    }
+  };
+
   return (
     <>
       <section className="grid gap-3 rounded-md border p-4">
@@ -161,6 +183,19 @@ export const TrackExtraFilesSection = ({
                 <span className="font-medium">{file.name}</span>
                 <Badge variant="outline">{formatFileSize(file.sizeBytes)}</Badge>
                 <div className="ml-auto flex items-center gap-1">
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      title="Reparse source"
+                      aria-label={`Reparse ${file.name}`}
+                      disabled={reparsingId === file.geometryId}
+                      onClick={() => void handleReparse(file)}
+                    >
+                      <RefreshCw className={reparsingId === file.geometryId ? "size-4 animate-spin" : "size-4"} />
+                    </Button>
+                  ) : null}
                   {canChangePrimaryFile ? (
                     <Button
                       type="button"
@@ -193,6 +228,16 @@ export const TrackExtraFilesSection = ({
                   Uploaded {formatDate(file.uploadedAt)}
                 </span>
                 <span>File updated {formatDate(file.updatedAt)}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                {file.sourceLabel && file.sourceKind ? (
+                  <span className="inline-flex items-center gap-1" title={file.sourceRawLabel ?? undefined}>
+                    <span className="text-muted-foreground">{file.sourceKind === "DEVICE" ? "Device" : "App"}:</span>
+                    <span>{file.sourceLabel}</span>
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">Source unknown</span>
+                )}
               </div>
               <div>
                 {file.downloadUrl ? (
