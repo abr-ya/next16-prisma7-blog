@@ -1,5 +1,8 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+import { normalizeMarkdownTables } from "@/lib/markdown-table-normalization";
+
 import { components } from "./md-components-config";
 
 interface IMdRendererProps {
@@ -9,6 +12,6 @@ interface IMdRendererProps {
 export const MdRenderer = ({ content }: IMdRendererProps) => (
   // @ts-expect-error Markdown types is correct!
   <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-    {content}
+    {normalizeMarkdownTables(content)}
   </ReactMarkdown>
 );
