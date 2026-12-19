@@ -4,11 +4,11 @@ Read date: 2026-12-19, against `master` at 8ca82a8 plus this branch's committed 
 
 ## 1. Executive summary
 
-The universal photo library should be **a layer over the existing `Photo` entity, not a new entity**: albums are new rows plus one typed join table (`Album` + `AlbumToPhotos`), photos keep their `PhotoImage`/`HikesToPhotos` machinery untouched, and `FileAsset` gains only two nullable columns (`width`, `height`) — no renditions, no visibility transitions, no polymorphic tables. Access keeps the shipped read-time pattern: assets stay `PRIVATE` and published parents (hike today, album next) make them guest-servable through the existing `/files/{id}/thumbnail` and `/files/{id}/download` routes. The orphan rule adopts the already-shipped GPX discard pattern: last-parent detach flips the asset to `PENDING_DELETE`, and a sweep retires never-attached uploads.
+The universal photo library should be **a layer over the existing `Photo` entity, not a new entity** — and the `Photo` record itself collapses to **one image per row**: the owner settled the never-decided multi-image question (`outdoor-photo-multi-image-vs-single-row-model`) during this read (section 3.7), dropping the up-to-three-image `PhotoImage` bundle, so a series of shots becomes several `Photo` rows grouped by an album. Albums are new rows plus one typed join table (`Album` + `AlbumToPhotos`), `HikesToPhotos` stays untouched, and `FileAsset` gains only two nullable columns (`width`, `height`) — no renditions, no visibility transitions, no polymorphic tables. Access keeps the shipped read-time pattern: assets stay `PRIVATE` and published parents (hike today, album next) make them guest-servable through the existing `/files/{id}/thumbnail` and `/files/{id}/download` routes. The orphan rule adopts the already-shipped GPX discard pattern: last-parent detach flips the asset to `PENDING_DELETE`, and a sweep retires never-attached uploads.
 
-The single biggest trade-off: **every image render must stay on the app-owned `/files` routes with plain `<img>`** — `next/image` cannot be used because its optimizer fetches without the browser session (`components/admin-pages/saved-item-image-control.tsx:33-35`), and each new published parent type widens the read-time access predicate by one branch (`publishedHikePhotoImageInclude`, `app/_data/files.ts:235`). That is the price of never flipping `FileAssetVisibility` on publish.
+The single biggest trade-off: **every image render must stay on the app-owned `/files` routes with plain `<img>`** — `next/image` cannot be used because its optimizer fetches without the browser session (`components/admin-pages/saved-item-image-control.tsx:33-35`), and each new published parent type widens the read-time access predicate by one branch (`publishedHikePhotoImageInclude`, `app/_data/files.ts:235`). That is the price of never flipping `FileAssetVisibility` on publish. The second trade-off is the **split migration**: existing multi-image `Photo` rows are divided on prod into one row per image (owner 2026-12-19; row-count gate in section 6), so no later slice ever carries the dual shape.
 
-**Owner decisions requested (group 6):** (a) confirm the library is a layer over `Photo`, not a second photo entity — this read recommends it; (b) confirm that v1 attaches **individual photos** to trips (the `HikesToPhotos` path already shipped) and that album-to-trip attachment is deferred until the library proves useful — the priced alternatives are in section 3.6.
+**Owner decisions (recorded during the read, 2026-12-19):** (a) the library is a layer over `Photo` — no second photo entity; (b) photo attachment to trips keeps working exactly as shipped (`HikesToPhotos`), the library adds a separate management surface, and v1 attaches individual photos with album-to-trip attachment deferred (section 3.6); (c) the multi-image `PhotoImage` bundle is dropped in favor of one image per `Photo` row, migrated on prod by splitting existing rows (section 3.7).
 
 ## 2. Current-state inventory
 
@@ -73,6 +73,11 @@ Grep for `PostImage`/`postImage` across `app/`, `components/`, `lib/`, `scripts/
 
 - `/admin/photos` (`app/admin/photos/page.tsx` → `components/admin-pages/photos-admin-panel.tsx`): admin-wide `DataTable` (all owners' photos), thumbnail previews, image count, DRAFT/PUBLISHED badge, EXIF status, associated trips; edit/create dialogs upload via `outdoorPhotoImageUploader` and submit `createPhoto`/`updatePhoto`; delete via `deletePhoto`. **There is no moderation queue**: `PhotoStatus` is a two-value select persisted directly; public visibility is enforced by read-side filtering (`publicHikeInclude` filters `photo.status: "PUBLISHED"`).
 - Public trip page: `app/(public)/trips/[slug]/page.tsx` re-exports `TripPage` from `app/(public)/hikes/[slug]/page.tsx`; `/hikes/[slug]` permanently redirects to `/trips/[slug]` (:179-182). Photo URLs are built at :107-131: anonymous visitors get the thumbnail tile only; `fullUrl` requires a session. Client re-sorts by `captureInstant` when `?photoOrder=capture` (`components/hike-pages/hike-trip-media.tsx:54-70,148`); manual order keeps the SQL `position` order.
+- Multi-image photos render **only their first image everywhere**: `const preview = photo.images.at(0)?.fileAsset` feeds both the gallery tile and the lightbox `fullUrl` (`app/(public)/hikes/[slug]/page.tsx:110,120-123`), map markers take a preview (`app/_data/hikes/internal.ts:163-172`), comment previews take `images[0]` (`app/_data/photo-comments.ts:115`, `app/_data/comments.ts:89`), and admin/option queries select `take: 1` (`app/_data/hikes/queries.ts:65-111`). **Images 2–3 of a multi-image `Photo` have no read-side surface at all.**
+
+### 2.8 Backlog framing discrepancy (recorded, not silently reframed)
+
+The photo-library group order (`openspec/backlog.md:157`) required `outdoor-photo-multi-image-vs-single-row-model` to be settled *first*, and this change's proposal claimed that precondition met — but the candidate is still an unsettled backlog row (`openspec/backlog.md:245`) and no change ever settled it. `feature-095` (archived 2026-09-26) made single-image the default contribution UX while "preserving the existing grouped-photo model when a contributor explicitly chooses it" (its `proposal.md:5`) — it changed the UX, not the data model. On 2026-12-19 the owner instructed this investigation to settle the question directly; the verdict is section 3.7 and the proposal was amended to record it.
 - No public photo list/detail route exists (`find app -type d -name "*photo*"` → only `app/admin/photos`); the "detail" experience is the in-page Dialog in `hike-photo-gallery.tsx`.
 - `app/(public)/my/saved`: saved-item images render through the same thumbnail route, owner-only (`saved-item-columns.tsx:43-53`, `saved-item-image-control.tsx:35,45`). No other `my/*` page renders photo images (`my/trips` shows a photo count only, `components/admin-pages/my-trips-columns.tsx:96-98`).
 
@@ -105,7 +110,7 @@ Observed: `PhotoImage.fileAssetId @unique` (`schema.prisma:656`) means one asset
 | Polymorphic `(entityType, entityId)` row | **skip** | Prisma cannot model it as an FK — integrity becomes manual cascade code on every delete; stringly-typed queries; deviates from all four existing join precedents. The "any parent tomorrow" flexibility is bought once per parent anyway when its read path must be taught the access include (3.4). |
 | Relax `PhotoImage.fileAssetId @unique` to share one asset across photos | **skip** | Unbounded asset→photos fan-in complicates access refcounts and quota; the photo-level join already delivers reuse without touching a shipped constraint. |
 
-**Commits later slices to:** `AlbumToPhotos` in the `HikesToPhotos` image (`@@id([albumId, photoId])`, `position` + `@@unique([albumId, position])`, both ends Cascade, index on `photoId`); `PhotoImage` and its `@unique` untouched.
+**Commits later slices to:** `AlbumToPhotos` in the `HikesToPhotos` image (`@@id([albumId, photoId])`, `position` + `@@unique([albumId, position])`, both ends Cascade, index on `photoId`); the asset-level uniqueness moves with the single-image fold onto `Photo.fileAssetId @unique` (section 3.7), still blocking one asset under two photo rows.
 
 ### 3.3 Ordering
 
@@ -160,11 +165,24 @@ Observed: trips consume `Photo` rows via `HikesToPhotos` with likes, comments, E
 
 **Commits later slices to:** no second photo entity; v1 trip attachment = existing photo attach; the my-photos-page backlog row's "attaches library photos or albums to their trips" narrows to photos in v1, with the album amendment recorded when the owner decides.
 
+### 3.7 Single-image `Photo` (owner-added question, settled 2026-12-19)
+
+Observed: a `Photo` may bundle up to three images (`PhotoImage` rows ordered by `sortOrder`, `OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT = 3`, `lib/file-upload-limits.ts:10`), EXIF is aggregated into one `Photo.metadata` blob (`refreshPhotoExifMetadata`, `app/_data/photos.ts:298`), and **images 2–3 have no read-side surface** — every render site takes the first image (section 2.7). `feature-095` already made single-image the default upload UX with multi-image as an explicit opt-in. The never-decided backlog candidate `outdoor-photo-multi-image-vs-single-row-model` (`backlog.md:245`) framed the alternative exactly: "multi-file uploads should create one Photo row per image so each row owns its own EXIF/GPS".
+
+| Option | Verdict | Price |
+| --- | --- | --- |
+| Keep the multi-image `PhotoImage` bundle | **skip** | Pure write-side complexity (three upload slots, `@@unique([photoId, sortOrder])`, aggregated EXIF with the capture-time ambiguities it causes) for a feature whose read side renders image #1 only (section 2.7). Albums subsume the grouping it was approximating; `feature-095` already demoted it to an explicit opt-in. |
+| One image per `Photo` row, **split existing rows on prod** | **recommend** (owner 2026-12-19) | One migration: `Photo.fileAssetId @unique` (+ `Restrict` FK), split each multi-image `Photo` into N rows — row 1 keeps `id`/`title`/likes/comments/`HikesToPhotos` position; rows 2..N are new rows of the same status, titled with a numeric suffix, `HikesToPhotos` positions appended after the original and renumbered, each with its own EXIF re-parse. The call-site rewrite is mechanical because reads already use `images.at(0)`/`take: 1`. Gate: run the row count first (section 6) — the owner expects it small. |
+| One image per row going forward, **grandfather** existing multi-image rows | **skip** | Keeps the dual shape alive precisely for rows whose extra images are invisible today, so every library/gallery/marker slice must retain `images[]` handling for legacy rows forever. The owner prefers a clean migration while the row count is small. |
+| Keep `PhotoImage` as a 1:1 join (`@@unique([photoId])`) instead of folding the FK onto `Photo` | **skip** | Dead structure: a join for a cardinality that is now 1, plus the `sortOrder` machinery to maintain. Folding removes a table outright; the read-side rewrite is the same either way. |
+
+**Commits later slices to:** a `Photo` owns exactly one `FileAsset` (`@unique`, `Restrict`); `PhotoImage` is dropped after the split migration; EXIF/capture-time/coordinate review become unambiguously per-row; grouping happens in albums, never by bundling files into one row.
+
 ## 4. Recommended design
 
 Traced to the group sections that decided each part:
 
-- **Entities** (3.1, 3.6): keep `FileAsset` (add nullable `width`/`height`, captured at upload), keep `Photo`/`PhotoImage`/`HikesToPhotos` byte-for-byte, add `Album` (owner-scoped; `title`, `description?`, `status` reusing the DRAFT/PUBLISHED shape, `createdAt`/`updatedAt`) and `AlbumToPhotos` typed join (`@@id([albumId, photoId])`, `position`, `@@unique([albumId, position])`, both ends Cascade, index on `photoId`). One non-destructive migration.
+- **Entities** (3.1, 3.6, 3.7): keep `FileAsset` (add nullable `width`/`height`, captured at upload); collapse `Photo` to one image per row (`Photo.fileAssetId @unique`, `Restrict` FK; `PhotoImage` dropped after the split migration); keep `HikesToPhotos` untouched; add `Album` (owner-scoped; `title`, `description?`, `status` reusing the DRAFT/PUBLISHED shape, `createdAt`/`updatedAt`) and `AlbumToPhotos` typed join (`@@id([albumId, photoId])`, `position`, `@@unique([albumId, position])`, both ends Cascade, index on `photoId`). Two migrations: the split (data-carrying, row-count-gated) and the album foundation (purely additive).
 - **Attachment rule** (3.2): typed joins only, per parent; photo-level reuse; `PhotoImage.fileAssetId @unique` stays; no polymorphic rows.
 - **Ordering** (3.3): `position` on every attachment row with the two-phase normalize; library default order derived at read time (`uploadedAt desc` / capture time from `Photo.metadata`).
 - **Visibility/publication** (3.4): no `FileAssetVisibility` transitions; a published album extends the guest-access predicate in `app/_data/files.ts` exactly as the published-hike branch does; all rendering stays on `/files` routes with plain `<img>`.
@@ -173,25 +191,35 @@ Traced to the group sections that decided each part:
 
 ## 5. Ordered implementation slices
 
-The photo-library group's planned order (backlog, 2026-12-18) consumes these; filing into the pool backlogs happens at archive bookkeeping, not during this read. Pool owner and draft backlog-row text for each:
+The photo-library group's planned order (backlog, 2026-12-18) consumes these; filing into the pool backlogs happens at archive bookkeeping, not during this read. The single-image transition goes first, exactly as the group order intended ("albums and the library must not lean on the current multi-image `Photo` shape", `backlog.md:157`). Pool owner and draft backlog-row text for each:
 
-1. **`feature-XXX-outdoor-photo-library-foundation`** (from 3.1–3.4) — *feature pool, next in the group.*
+1. **`refactor-XXX-photo-single-image-transition`** (from 3.7) — *refactor pool, first in the group.*
+   > Collapse `Photo` to one image per row: add `Photo.fileAssetId @unique` (`Restrict`), split existing multi-image `Photo` rows on prod into one row per image (row 1 keeps `id`/likes/comments/positions; rows 2..N get numeric-suffix titles, appended `HikesToPhotos` positions, fresh EXIF parses), drop `PhotoImage`, and rewrite the call sites — reads already use `images.at(0)`/`take: 1`, so the rewrite is mechanical. Gate the migration on a prod row count (research-006 §3.7/§6). Upload UIs lose the multi-file slots; `feature-095`'s opt-in is removed.
+2. **`feature-XXX-outdoor-photo-library-foundation`** (from 3.1–3.4) — *feature pool, next in the group, on the single-image `Photo` shape.*
    > Add the universal photo library substrate: `Album` + `AlbumToPhotos` (typed join, dense `position`, two-phase normalize), nullable `width`/`height` on `FileAsset` captured at upload, owner-scoped album CRUD server actions (create/rename/describe, add/remove photo members with ordering, publish/unpublish), and the published-album branch of the guest-access predicate in `app/_data/files.ts` mirroring the published-hike branch. No visibility transitions, no renditions, no polymorphic tables (research-006 verdicts). Library uploads keep writing `OUTDOOR_PHOTO_IMAGE`/`PRIVATE`.
-2. **`outdoor-my-photos-page`** (existing candidate, promoted next) — scope amendment from 3.6:
+3. **`outdoor-my-photos-page`** (existing candidate, promoted next) — scope amendment from 3.6, confirmed by the owner 2026-12-19: trip photo attachment keeps working as shipped, the library is a separate management surface.
    > Narrow v1 to attaching **individual library photos** to trips via the existing `attachPhotoToHike`/`detachPhotoFromHike`/`reorderHikePhotos`; album-to-trip attachment is deferred until the library proves useful, then decided between inline-album rendering and `HikesToPhotos` materialization (both priced in research-006 §3.6).
-3. **`refactor-XXX-photo-asset-orphan-sweep`** (from 3.5):
+4. **`refactor-XXX-photo-asset-orphan-sweep`** (from 3.5):
    > Make `deletePhoto` retire unreferenced `FileAsset`s to `PENDING_DELETE` in the same transaction, and add a retention-window sweep for never-attached `OUTDOOR_PHOTO_IMAGE` uploads (the `track: null` guard pattern from `markDiscardedTrackGpxFileAssetsPendingDelete`). Also covers the fix-007 leak class. No quota change.
-4. **`refactor-XXX-file-asset-storage-purge`** (from 3.5):
-   > Wire `utapi.deleteFiles` for `PENDING_DELETE` assets (admin-triggered first, scheduled later) and write the `DELETED` terminal status; today nothing ever removes provider bytes and `DELETED` is never written. Prerequisite hygiene for slice 3's accumulated `PENDING_DELETE` rows.
-5. **`outdoor-photos-public-gallery`** (existing candidate, stays gated) — from 3.6/3.4: the public view of published albums; while building it, decide the observed quirk that full-size download requires a session even for published hike photos (`files.ts:297-303`) — guests may get thumbnail-only detail, which matches today's anonymous trip view (`hikes/[slug]/page.tsx:123`).
-6. **`refactor-XXX-postimage-retirement`** (from 3.6, P3):
+5. **`refactor-XXX-file-asset-storage-purge`** (from 3.5):
+   > Wire `utapi.deleteFiles` for `PENDING_DELETE` assets (admin-triggered first, scheduled later) and write the `DELETED` terminal status; today nothing ever removes provider bytes and `DELETED` is never written. Prerequisite hygiene for slice 4's accumulated `PENDING_DELETE` rows.
+6. **`outdoor-photos-public-gallery`** (existing candidate, stays gated) — from 3.6/3.4: the public view of published albums; while building it, decide the observed quirk that full-size download requires a session even for published hike photos (`files.ts:297-303`) — guests may get thumbnail-only detail, which matches today's anonymous trip view (`hikes/[slug]/page.tsx:123`).
+7. **`refactor-XXX-postimage-retirement`** (from 3.6, P3):
    > `PostImage` is write-only with zero read consumers (research-006 §2.6); stop the `syncPostImages` write or drop the table once storage cleanup no longer depends on it. Low priority; no user-visible change.
 
 ## 6. Open items
 
-- **Owner decision (blocking the my-photos-page slice's wording, not the foundation):** album-to-trip attachment in v1 — photos-only (recommended) vs inline album rendering vs `HikesToPhotos` materialization; see §3.6.
-- **Owner decision:** confirm the library is a layer over `Photo` (recommended), i.e. no second photo entity — this fixes the frame for every downstream slice.
-- Storage purge infrastructure does not exist (§3.5): until slice 4 lands, `PENDING_DELETE` accumulates uncounted-by-quota provider bytes — accepted as stated price, worth an eye on billing.
+- **Decided by the owner during the read (2026-12-19), no longer open:** the library is a layer over `Photo` (no second entity); trip photo attachment stays as shipped with the library as a separate management surface; v1 attaches individual photos; the multi-image `PhotoImage` bundle is dropped with a prod split migration — this also closes the backlog candidate `outdoor-photo-multi-image-vs-single-row-model` (`backlog.md:245`), which the archive bookkeeping should mark settled by this research.
+- **Split-migration gate (slice 1):** run the prod count of multi-image `Photo` rows before writing the migration — the owner expects it small. Read-only check to run by hand (Prisma 7 client is TS; `npx tsx --env-file=.env -e`):
+  ```js
+  const { default: prisma } = await import("./lib/prisma");
+  const rows = await prisma.photo.findMany({ select: { id: true, title: true, status: true, _count: { select: { images: true } } } });
+  const multi = rows.filter((r) => r._count.images > 1);
+  console.log("photos total:", rows.length, "multi-image:", multi.length);
+  for (const m of multi) console.log(m.status, m.title, "x" + m._count.images);
+  ```
+  Rows 2..N of each split start with no likes/comments — accepted: their images had no render surface today, so no viewer can lose anything they could see.
+- Storage purge infrastructure does not exist (§3.5): until slice 5 lands, `PENDING_DELETE` accumulates uncounted-by-quota provider bytes — accepted as stated price, worth an eye on billing.
 - `width`/`height` backfill for existing assets is left lazy/optional (§3.1); no backfill slice is filed.
-- Full-size download for guests on published content is an undecided surface quirk (§5 slice 5); recorded so the public-gallery slice settles it deliberately.
+- Full-size download for guests on published content is an undecided surface quirk (§5 slice 6); recorded so the public-gallery slice settles it deliberately.
 - Minor observation, no slice filed: `getMyLikedHikePhotos` (`app/_data/hikes/queries.ts:258`) is exported with no rendering consumer — remove opportunistically in the next touch of that module.

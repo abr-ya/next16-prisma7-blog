@@ -4,7 +4,7 @@
 
 Hike photos are today a trip-bound pipeline: a `Photo` content row with `PhotoImage` assets, attached to a hike through `HikesToPhotos`. The owner wants photos to be a first-class personal library — stored once in albums on the user's own "My photos" page, attachable to a trip when useful, and publishable as albums on their own — so the same photo is reachable from the trip view and from the owner's published album view without duplication. Before any code, the design questions this raises must be settled in one place: the boundary with `FileAsset` / `Photo` / `PhotoImage` / legacy `PostImage`, the attachment model, renditions, visibility transitions, orphan cleanup, and how the existing trip `Photo` universe coexists with the new library.
 
-The stated preconditions are met: hike association and ordering shipped (feature-055, feature-057, feature-126), and the media deferral from research-004 (universal saved items) landed in this candidate. This is the second step of the photo-library group ordered by the owner on 2026-12-18, after settling `outdoor-photo-multi-image-vs-single-row-model`.
+The stated preconditions are met: hike association and ordering shipped (feature-055, feature-057, feature-126), and the media deferral from research-004 (universal saved items) landed in this candidate. This is the second step of the photo-library group ordered by the owner on 2026-12-18. Amendment recorded on 2026-12-19: the group's first step, `outdoor-photo-multi-image-vs-single-row-model`, is in fact still an unsettled backlog candidate, and the owner instructed this investigation to settle it instead — see question group 7 below.
 
 ## What Changes
 
@@ -16,6 +16,7 @@ The stated preconditions are met: hike association and ordering shipped (feature
   4. **Publication of assets** — what happens when a parent is published while its asset stays `PRIVATE`, so a public card never points at a private file.
   5. **Detach and orphans** — the reference-count rule over `FileAssetStatus` (`DETACHED`, `PENDING_DELETE`), uploads never attached, and a per-user quota.
   6. **Two photo universes** — whether an album attached to a trip renders as an album or creates `Photo` rows, and whether the library coexists with `Photo` or eventually replaces it.
+  7. **Single-image `Photo`** (owner-added 2026-12-19, settling the never-decided `outdoor-photo-multi-image-vs-single-row-model` backlog candidate) — whether the up-to-three-image `PhotoImage` bundle is dropped in favor of one image per `Photo` row, with albums as the grouping mechanism, and how existing multi-image rows are migrated.
 - Every option in each comparison gets a verdict — `recommend`, `skip`, or `needs more research`; an option without a verdict counts as not investigated.
 - The output recommends one design and files the ordered follow-up slices in their proper pools (`feature-XXX` for user-visible work, `refactor-XXX` for internal restructuring) so the group's later steps — the library implementation, `outdoor-my-photos-page`, `outdoor-photos-public-gallery` — can be promoted from it.
 
