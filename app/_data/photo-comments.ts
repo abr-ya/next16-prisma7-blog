@@ -39,17 +39,10 @@ const photoCommentSelect = {
     select: {
       id: true,
       title: true,
-      images: {
+      fileAsset: {
         select: {
-          sortOrder: true,
-          fileAsset: {
-            select: {
-              url: true,
-            },
-          },
+          url: true,
         },
-        orderBy: { sortOrder: "asc" },
-        take: 1,
       },
     },
   },
@@ -93,17 +86,10 @@ export const getPhotoCommentTargetContext = async (photoId: string): Promise<Pho
         select: {
           id: true,
           title: true,
-          images: {
+          fileAsset: {
             select: {
-              sortOrder: true,
-              fileAsset: {
-                select: {
-                  url: true,
-                },
-              },
+              url: true,
             },
-            orderBy: { sortOrder: "asc" },
-            take: 1,
           },
         },
       },
@@ -112,7 +98,7 @@ export const getPhotoCommentTargetContext = async (photoId: string): Promise<Pho
 
   if (!link) return null;
 
-  const previewImageUrl = link.photo.images[0]?.fileAsset.url ?? null;
+  const previewImageUrl = link.photo.fileAsset.url ?? null;
 
   return {
     photoId: link.photo.id,

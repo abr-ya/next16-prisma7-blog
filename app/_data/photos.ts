@@ -18,7 +18,7 @@ export type PhotoActionValues = {
   title: string;
   description?: string | null;
   status?: PhotoStatus;
-  fileAssetIds?: string[] | null;
+  fileAssetId?: string | null;
 };
 
 const ACTIVE_FILE_STATUS: FileAssetStatus = "ACTIVE";
@@ -26,9 +26,9 @@ const ACTIVE_FILE_STATUS: FileAssetStatus = "ACTIVE";
 type EligiblePhotoFileAsset = {
   id: string;
   fileKey: string;
-  photoImages: {
-    photoId: string;
-  }[];
+  photo: {
+    id: string;
+  } | null;
 };
 
 type LinkedHikeSlug = {
@@ -44,14 +44,7 @@ const getRequiredAdminUserId = async () => {
 };
 
 const photoListInclude = {
-  images: {
-    include: {
-      fileAsset: true,
-    },
-    orderBy: {
-      sortOrder: "asc",
-    },
-  },
+  fileAsset: true,
   user: {
     select: {
       id: true,
@@ -99,21 +92,19 @@ const revalidateLinkedHikePaths = (slugs: string[]) => {
   });
 };
 
-const ensureEligiblePhotoFileAssets = async ({
-  fileAssetIds,
+const ensureEligiblePhotoFileAsset = async ({
+  fileAssetId,
   userId,
   photoId,
 }: {
-  fileAssetIds: string[];
+  fileAssetId: string;
   userId: string;
   photoId?: string;
-}) => {
+}): Promise<PhotoExifSourceImage> => {
   const { default: prisma } = await import("@/lib/prisma");
-  const fileAssets: EligiblePhotoFileAsset[] = await prisma.fileAsset.findMany({
+  const fileAsset: EligiblePhotoFileAsset | null = await prisma.fileAsset.findFirst({
     where: {
-      id: {
-        in: fileAssetIds,
-      },
+      id: fileAssetId,
       ownerUserId: userId,
       purpose: "OUTDOOR_PHOTO_IMAGE",
       status: ACTIVE_FILE_STATUS,
@@ -121,48 +112,28 @@ const ensureEligiblePhotoFileAssets = async ({
     select: {
       id: true,
       fileKey: true,
-      photoImages: {
+      photo: {
         select: {
-          photoId: true,
+          id: true,
         },
       },
     },
   });
-  const fileAssetsById = new Map(fileAssets.map((fileAsset) => [fileAsset.id, fileAsset]));
-  const missingId = fileAssetIds.find((fileAssetId) => !fileAssetsById.has(fileAssetId));
 
-  if (missingId) {
+  if (!fileAsset) {
     throw new Error("Selected image file is not eligible for photos");
   }
 
-  const alreadyBound = fileAssets.find((fileAsset) =>
-    fileAsset.photoImages.some((photoImage) => photoImage.photoId !== photoId),
-  );
-
-  if (alreadyBound) {
+  if (fileAsset.photo && fileAsset.photo.id !== photoId) {
     throw new Error("Selected image file is already linked to another photo");
   }
 
-  return fileAssetIds.map((fileAssetId, index) => {
-    const fileAsset = fileAssetsById.get(fileAssetId);
-
-    if (!fileAsset) {
-      throw new Error("Selected image file is not eligible for photos");
-    }
-
-    return {
-      fileAssetId: fileAsset.id,
-      fileKey: fileAsset.fileKey,
-      sortOrder: index,
-    } satisfies PhotoExifSourceImage;
-  });
+  return {
+    fileAssetId: fileAsset.id,
+    fileKey: fileAsset.fileKey,
+    sortOrder: 0,
+  };
 };
-
-const getPhotoImageCreateData = (fileAssetIds: string[]) =>
-  fileAssetIds.map((fileAssetId, index) => ({
-    fileAssetId,
-    sortOrder: index,
-  }));
 
 export const listPhotos = async (): Promise<PhotoListItem[]> => {
   await getRequiredAdminUserId();
@@ -189,7 +160,7 @@ export const createPhoto = async (values: PhotoActionValues) => {
   const data = normalizePhotoInput(values);
   const { default: prisma } = await import("@/lib/prisma");
 
-  await ensureEligiblePhotoFileAssets({ fileAssetIds: data.fileAssetIds, userId });
+  await ensureEligiblePhotoFileAsset({ fileAssetId: data.fileAssetId, userId });
 
   const photo = await prisma.photo.create({
     data: {
@@ -197,9 +168,7 @@ export const createPhoto = async (values: PhotoActionValues) => {
       description: data.description,
       status: data.status,
       userId,
-      images: {
-        create: getPhotoImageCreateData(data.fileAssetIds),
-      },
+      fileAssetId: data.fileAssetId,
     },
     include: photoListInclude,
   });
@@ -231,18 +200,6 @@ export const updatePhoto = async (values: PhotoActionValues) => {
           },
         },
       },
-      images: {
-        orderBy: { sortOrder: "asc" },
-        select: {
-          fileAssetId: true,
-          sortOrder: true,
-          fileAsset: {
-            select: {
-              fileKey: true,
-            },
-          },
-        },
-      },
     },
   });
 
@@ -250,33 +207,23 @@ export const updatePhoto = async (values: PhotoActionValues) => {
     throw new Error("Photo not found");
   }
 
-  const nextSourceImages = await ensureEligiblePhotoFileAssets({
-    fileAssetIds: data.fileAssetIds,
+  const nextSourceImage = await ensureEligiblePhotoFileAsset({
+    fileAssetId: data.fileAssetId,
     userId,
     photoId: existingPhoto.id,
   });
-  const staleMetadata = markPhotoExifMetadataStale(existingPhoto.metadata, nextSourceImages);
+  const staleMetadata = markPhotoExifMetadataStale(existingPhoto.metadata, [nextSourceImage]);
 
-  const photo = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.photoImage.deleteMany({
-      where: {
-        photoId: existingPhoto.id,
-      },
-    });
-
-    return tx.photo.update({
-      where: { id: existingPhoto.id },
-      data: {
-        title: data.title,
-        description: data.description,
-        status: data.status,
-        ...(staleMetadata ? { metadata: staleMetadata as Prisma.InputJsonValue } : {}),
-        images: {
-          create: getPhotoImageCreateData(data.fileAssetIds),
-        },
-      },
-      include: photoListInclude,
-    });
+  const photo = await prisma.photo.update({
+    where: { id: existingPhoto.id },
+    data: {
+      title: data.title,
+      description: data.description,
+      status: data.status,
+      fileAssetId: data.fileAssetId,
+      ...(staleMetadata ? { metadata: staleMetadata as Prisma.InputJsonValue } : {}),
+    },
+    include: photoListInclude,
   });
 
   revalidateLinkedHikePaths((existingPhoto.hikes as LinkedHikeSlug[]).map(({ hike }) => hike.slug));
@@ -285,14 +232,11 @@ export const updatePhoto = async (values: PhotoActionValues) => {
 };
 
 type PhotoRefreshImage = {
-  sortOrder: number;
-  fileAsset: {
-    id: string;
-    fileKey: string;
-    url: string;
-    purpose: string;
-    status: FileAssetStatus;
-  };
+  id: string;
+  fileKey: string;
+  url: string;
+  purpose: string;
+  status: FileAssetStatus;
 };
 
 export const refreshPhotoExifMetadata = async (id: string) => {
@@ -303,43 +247,35 @@ export const refreshPhotoExifMetadata = async (id: string) => {
     select: {
       id: true,
       metadata: true,
-      images: {
-        orderBy: { sortOrder: "asc" },
+      fileAsset: {
         select: {
-          sortOrder: true,
-          fileAsset: {
-            select: {
-              id: true,
-              fileKey: true,
-              url: true,
-              purpose: true,
-              status: true,
-            },
-          },
+          id: true,
+          fileKey: true,
+          url: true,
+          purpose: true,
+          status: true,
         },
       },
     },
-  })) as { id: string; metadata: Prisma.JsonValue | null; images: PhotoRefreshImage[] } | null;
+  })) as { id: string; metadata: Prisma.JsonValue | null; fileAsset: PhotoRefreshImage } | null;
 
   if (!photo) {
     throw new Error("Photo not found");
   }
 
-  const ineligibleImage = photo.images.find(
-    (image) => image.fileAsset.purpose !== "OUTDOOR_PHOTO_IMAGE" || image.fileAsset.status !== ACTIVE_FILE_STATUS,
-  );
-
-  if (ineligibleImage) {
+  if (photo.fileAsset.purpose !== "OUTDOOR_PHOTO_IMAGE" || photo.fileAsset.status !== ACTIVE_FILE_STATUS) {
     throw new Error("Selected image file is not eligible for photos");
   }
 
   const metadata = await parsePhotoExifMetadata({
-    images: photo.images.map((image) => ({
-      fileAssetId: image.fileAsset.id,
-      fileKey: image.fileAsset.fileKey,
-      sortOrder: image.sortOrder,
-      url: image.fileAsset.url,
-    })),
+    images: [
+      {
+        fileAssetId: photo.fileAsset.id,
+        fileKey: photo.fileAsset.fileKey,
+        sortOrder: 0,
+        url: photo.fileAsset.url,
+      },
+    ],
   });
   const previousMapCoordinate = readPhotoExifMetadata(photo.metadata)?.mapCoordinate;
   const metadataToPersist =

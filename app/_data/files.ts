@@ -12,13 +12,11 @@ import prisma from "@/lib/prisma";
 
 const ACTIVE_FILE_STATUS: FileAssetStatus = "ACTIVE";
 
-type FileAssetPhotoImageAccess = {
-  photo: {
-    status: string;
-    hikes: {
-      hikeId: string;
-    }[];
-  };
+type FileAssetPhotoAccess = {
+  status: string;
+  hikes: {
+    hikeId: string;
+  }[];
 };
 
 export type UserFileStats = {
@@ -232,37 +230,29 @@ export const recordUploadThingFileAsset = async ({
   return fileAsset;
 };
 
-const publishedHikePhotoImageInclude = {
-  photoImages: {
+const publishedHikePhotoInclude = {
+  photo: {
     select: {
-      photo: {
-        select: {
-          status: true,
-          hikes: {
-            where: {
-              hike: {
-                status: "PUBLISHED",
-              },
-            },
-            select: {
-              hikeId: true,
-            },
-            take: 1,
+      status: true,
+      hikes: {
+        where: {
+          hike: {
+            status: "PUBLISHED",
           },
         },
+        select: {
+          hikeId: true,
+        },
+        take: 1,
       },
     },
   },
 } as const;
 
-const isPublishedHikePhotoImageAsset = (fileAsset: {
-  purpose: FileAssetPurpose;
-  photoImages: FileAssetPhotoImageAccess[];
-}) =>
+const isPublishedHikePhotoAsset = (fileAsset: { purpose: FileAssetPurpose; photo: FileAssetPhotoAccess | null }) =>
   fileAsset.purpose === "OUTDOOR_PHOTO_IMAGE" &&
-  fileAsset.photoImages.some(
-    (photoImage) => photoImage.photo.status === "PUBLISHED" && photoImage.photo.hikes.length > 0,
-  );
+  fileAsset.photo?.status === "PUBLISHED" &&
+  fileAsset.photo.hikes.length > 0;
 
 const assertOwnerOrAdminAccess = async (fileAsset: FileAsset, userId?: string) => {
   if (!userId) {
@@ -287,14 +277,14 @@ export const getFileAssetForDownload = async (fileId: string, userId?: string) =
     where: {
       id: fileId,
     },
-    include: publishedHikePhotoImageInclude,
+    include: publishedHikePhotoInclude,
   });
 
   if (!fileAsset || fileAsset.status !== ACTIVE_FILE_STATUS) {
     throw new Error("File not found");
   }
 
-  if (isPublishedHikePhotoImageAsset(fileAsset)) {
+  if (isPublishedHikePhotoAsset(fileAsset)) {
     if (!userId) {
       throw new Error("Authentication required");
     }
@@ -324,7 +314,7 @@ export const getFileAssetForThumbnail = async (fileId: string) => {
     where: {
       id: fileId,
     },
-    include: publishedHikePhotoImageInclude,
+    include: publishedHikePhotoInclude,
   });
 
   // An inactive asset is reported as missing, every other rejection as forbidden.
@@ -332,7 +322,7 @@ export const getFileAssetForThumbnail = async (fileId: string) => {
     throw new Error("File not found");
   }
 
-  if (isPublishedHikePhotoImageAsset(fileAsset) && isThumbnailEligibleFileAsset(fileAsset)) {
+  if (isPublishedHikePhotoAsset(fileAsset) && isThumbnailEligibleFileAsset(fileAsset)) {
     return { fileAsset, publicCache: true };
   }
 

@@ -66,19 +66,11 @@ export const hikeListInclude = {
           title: true,
           status: true,
           metadata: true,
-          images: {
-            orderBy: {
-              sortOrder: "asc",
-            },
-            take: 1,
+          fileAsset: {
             select: {
-              fileAsset: {
-                select: {
-                  id: true,
-                  name: true,
-                  url: true,
-                },
-              },
+              id: true,
+              name: true,
+              url: true,
             },
           },
         },
@@ -165,6 +157,9 @@ export const publicHikeInclude = (options: PublicHikeIncludeOptions) => {
       where: {
         photo: {
           status: "PUBLISHED",
+          fileAsset: {
+            status: ACTIVE_FILE_STATUS,
+          },
         },
       },
       orderBy: [{ position: "asc" }, { assignedAt: "desc" }],
@@ -176,25 +171,12 @@ export const publicHikeInclude = (options: PublicHikeIncludeOptions) => {
             description: true,
             status: true,
             metadata: true,
-            images: {
-              where: {
-                fileAsset: {
-                  status: ACTIVE_FILE_STATUS,
-                },
-              },
-              orderBy: {
-                sortOrder: "asc",
-              },
+            fileAsset: {
               select: {
-                sortOrder: true,
-                fileAsset: {
-                  select: {
-                    id: true,
-                    name: true,
-                    mimeType: true,
-                    sizeBytes: true,
-                  },
-                },
+                id: true,
+                name: true,
+                mimeType: true,
+                sizeBytes: true,
               },
             },
           },
@@ -252,9 +234,7 @@ export type HikePhotoOptionRecord = {
   title: string;
   status: PhotoStatus;
   metadata: Prisma.JsonValue | null;
-  images: {
-    fileAsset: NonNullable<HikePhotoOption["previewImage"]>;
-  }[];
+  fileAsset: NonNullable<HikePhotoOption["previewImage"]>;
   hikes: {
     hikeId: string;
   }[];
@@ -446,5 +426,5 @@ export type HikePhotoContributionValues = {
   hikeId: string;
   title: string;
   description?: string | null;
-  fileAssetIds?: string[] | null;
+  fileAssetId?: string | null;
 };

@@ -1,20 +1,17 @@
 import type { PhotoStatus } from "@/generated/prisma/enums";
 
-export const PHOTO_IMAGE_MIN_COUNT = 1;
-export const PHOTO_IMAGE_MAX_COUNT = 3;
-
 export type PhotoInputValues = {
   title: string;
   description?: string | null;
   status?: PhotoStatus;
-  fileAssetIds?: string[] | null;
+  fileAssetId?: string | null;
 };
 
 export type NormalizedPhotoInput = {
   title: string;
   description: string | null;
   status: PhotoStatus;
-  fileAssetIds: string[];
+  fileAssetId: string;
 };
 
 export const photoStatusOptions = [
@@ -40,30 +37,21 @@ const normalizeOptionalText = (value?: string | null) => {
   return normalized ? normalized : null;
 };
 
-const normalizeFileAssetIds = (fileAssetIds?: string[] | null) => {
-  const normalizedIds = (fileAssetIds ?? []).map((id) => id.trim()).filter(Boolean);
-  const uniqueIds = new Set(normalizedIds);
+const normalizeFileAssetId = (fileAssetId?: string | null) => {
+  const normalizedId = (fileAssetId ?? "").trim();
 
-  if (normalizedIds.length !== uniqueIds.size) {
-    throw new Error("Photo images must be unique");
-  }
-
-  if (normalizedIds.length < PHOTO_IMAGE_MIN_COUNT) {
+  if (!normalizedId) {
     throw new Error("At least one photo image is required");
   }
 
-  if (normalizedIds.length > PHOTO_IMAGE_MAX_COUNT) {
-    throw new Error(`Photos can use at most ${PHOTO_IMAGE_MAX_COUNT} images`);
-  }
-
-  return normalizedIds;
+  return normalizedId;
 };
 
 export const normalizePhotoInput = ({
   title,
   description,
   status = "DRAFT",
-  fileAssetIds,
+  fileAssetId,
 }: PhotoInputValues): NormalizedPhotoInput => {
   if (!PHOTO_STATUSES.has(status)) {
     throw new Error("Photo status is invalid");
@@ -73,7 +61,7 @@ export const normalizePhotoInput = ({
     title: normalizeRequiredText(title, "Title"),
     description: normalizeOptionalText(description),
     status,
-    fileAssetIds: normalizeFileAssetIds(fileAssetIds),
+    fileAssetId: normalizeFileAssetId(fileAssetId),
   };
 };
 

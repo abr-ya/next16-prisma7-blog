@@ -6,14 +6,17 @@ import { X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Input } from "@/components/index";
-import { OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT, OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE } from "@/lib/file-upload-limits";
+import { OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE } from "@/lib/file-upload-limits";
 import { UploadDropzone } from "@/lib/uploadthing";
 
 export type PhotoUploadDialogImage = { fileAssetId: string; name: string; url: string };
-export type PhotoUploadDialogValues = { title: string; description: string; images: PhotoUploadDialogImage[] };
+export type PhotoUploadDialogValues = { title: string; description: string; image: PhotoUploadDialogImage | null };
 
-const emptyValues: PhotoUploadDialogValues = { title: "", description: "", images: [] };
+const emptyValues: PhotoUploadDialogValues = { title: "", description: "", image: null };
 
+// refactor-004: one Photo owns one image, so the dialog renders one slot and a
+// new upload replaces the current image (the read side always rendered only
+// the first slot, so nothing visible is lost).
 export const PhotoUploadDialog = ({
   open,
   onOpenChange,
@@ -22,7 +25,6 @@ export const PhotoUploadDialog = ({
   initialValues = emptyValues,
   beforeDescription,
   afterUpload,
-  multiImageOptIn,
   onSubmit,
 }: {
   open: boolean;
@@ -32,25 +34,20 @@ export const PhotoUploadDialog = ({
   initialValues?: PhotoUploadDialogValues;
   beforeDescription?: ReactNode;
   afterUpload?: (isDirty: boolean) => ReactNode;
-  multiImageOptIn?: { label: string };
   onSubmit: (values: PhotoUploadDialogValues) => Promise<void>;
 }) => {
   const [values, setValues] = useState<PhotoUploadDialogValues>(initialValues);
-  const [isMultiImageEnabled, setIsMultiImageEnabled] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
-  const maxImageCount = multiImageOptIn && !isMultiImageEnabled ? 1 : OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT;
-  const canDisableMultiImage = values.images.length <= 1;
 
   useEffect(() => {
     if (open) {
       setValues(initialValues);
-      setIsMultiImageEnabled(false);
     }
   }, [initialValues, open]);
 
   const submit = async () => {
-    if (!values.title.trim() || values.images.length === 0) return;
+    if (!values.title.trim() || !values.image) return;
     setIsSubmitting(true);
     try {
       await onSubmit(values);
@@ -88,83 +85,53 @@ export const PhotoUploadDialog = ({
             />
           </label>
           <div className="grid gap-2">
-            <span className="text-sm font-medium">Images</span>
-            {multiImageOptIn ? (
-              <div className="grid gap-1">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={isMultiImageEnabled}
-                    disabled={isSubmitting || (isMultiImageEnabled && !canDisableMultiImage)}
-                    onChange={(event) => setIsMultiImageEnabled(event.target.checked)}
-                  />
-                  {multiImageOptIn.label}
-                </label>
-                {isMultiImageEnabled && !canDisableMultiImage ? (
-                  <p className="text-xs text-muted-foreground">Remove extra images before returning to one image.</p>
-                ) : null}
-              </div>
-            ) : null}
-            {values.images.length ? (
-              <div className="grid gap-2 sm:grid-cols-3">
-                {values.images.map((image, index) => (
-                  <div key={image.fileAssetId} className="overflow-hidden rounded-md border">
-                    <div className="aspect-video bg-muted">
-                      <img src={image.url} alt={image.name} className="size-full object-cover" />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 p-2 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-medium">Image {index + 1}</div>
-                        <div className="truncate text-muted-foreground" title={image.name}>
-                          {image.name}
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        title={`Remove ${image.name}`}
-                        aria-label={`Remove ${image.name}`}
-                        disabled={isSubmitting}
-                        onClick={() =>
-                          setValues((current) => ({
-                            ...current,
-                            images: current.images.filter((item) => item.fileAssetId !== image.fileAssetId),
-                          }))
-                        }
-                      >
-                        <X className="size-4" />
-                      </Button>
+            <span className="text-sm font-medium">Image</span>
+            {values.image ? (
+              <div className="max-w-xs overflow-hidden rounded-md border">
+                <div className="aspect-video bg-muted">
+                  <img src={values.image.url} alt={values.image.name} className="size-full object-cover" />
+                </div>
+                <div className="flex items-center justify-between gap-2 p-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-medium">Image</div>
+                    <div className="truncate text-muted-foreground" title={values.image.name}>
+                      {values.image.name}
                     </div>
                   </div>
-                ))}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    title={`Remove ${values.image.name}`}
+                    aria-label={`Remove ${values.image.name}`}
+                    disabled={isSubmitting}
+                    onClick={() => setValues((current) => ({ ...current, image: null }))}
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
               </div>
             ) : (
               <div className="flex min-h-24 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-                No images selected
+                No image selected
               </div>
             )}
           </div>
           <UploadDropzone
             endpoint="outdoorPhotoImageUploader"
             content={{
-              label: "Drop or click to upload outdoor photo images",
-              allowedContent: `Upload 1-${maxImageCount} image${maxImageCount === 1 ? "" : "s"}, up to ${OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE} each.`,
+              label: "Drop or click to upload an outdoor photo image",
+              allowedContent: `Upload one image, up to ${OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE}.`,
             }}
             appearance={{ button: "rounded-lg", container: "rounded-lg border" }}
             onBeforeUploadBegin={(files) => {
-              const remainingImageCount = maxImageCount - values.images.length;
-              if (files.length <= remainingImageCount) return files;
+              if (files.length <= 1) return files;
 
-              toast.error(
-                remainingImageCount > 0
-                  ? `You can upload ${remainingImageCount} more image${remainingImageCount === 1 ? "" : "s"}.`
-                  : `This photo can use at most ${maxImageCount} image${maxImageCount === 1 ? "" : "s"}.`,
-              );
-              return files.slice(0, Math.max(0, remainingImageCount));
+              toast.error("This photo can use one image.");
+              return files.slice(0, 1);
             }}
             onUploadError={(error) => {
-              toast.error(error.message || "Uploading photo images failed");
+              toast.error(error.message || "Uploading the photo image failed");
             }}
             onClientUploadComplete={(files) => {
               const uploadedImages = files.flatMap((file) =>
@@ -173,29 +140,18 @@ export const PhotoUploadDialog = ({
                   : [],
               );
               if (uploadedImages.length !== files.length) {
-                toast.error("One or more uploaded images were not recorded");
+                toast.error("The uploaded image was not recorded");
                 return;
               }
-              setValues((current) => {
-                const nextImages = Array.from(
-                  new Map([...current.images, ...uploadedImages].map((image) => [image.fileAssetId, image])).values(),
-                );
-                if (nextImages.length > maxImageCount) {
-                  toast.error(`Photos can use at most ${maxImageCount} image${maxImageCount === 1 ? "" : "s"}`);
-                  return current;
-                }
-                return { ...current, images: nextImages };
-              });
-              toast.success(uploadedImages.length === 1 ? "Image uploaded" : "Images uploaded");
+              const image = uploadedImages[0];
+              if (!image) return;
+              setValues((current) => ({ ...current, image }));
+              toast.success("Image uploaded");
             }}
           />
           {afterUpload?.(isDirty)}
           <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={submit}
-              disabled={isSubmitting || !values.title.trim() || values.images.length === 0}
-            >
+            <Button type="button" onClick={submit} disabled={isSubmitting || !values.title.trim() || !values.image}>
               {isSubmitting ? "Saving..." : submitLabel}
             </Button>
           </div>

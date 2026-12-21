@@ -106,7 +106,7 @@ export const TripPage = async ({ params }: HikePageProps) => {
   );
   const galleryPhotos: HikePhotoGalleryItem[] = await Promise.all(
     hike.photos.map(async ({ photo }) => {
-      const preview = photo.images.at(0)?.fileAsset;
+      const preview = photo.fileAsset;
       const initialComments = canViewFullPhotos
         ? (await getCommentListItems({ photoId: photo.id, order: "asc" })).items
         : [];

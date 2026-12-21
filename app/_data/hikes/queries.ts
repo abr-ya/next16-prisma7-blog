@@ -71,18 +71,10 @@ export const getHikePhotoOptions = async (): Promise<HikePhotoOption[]> => {
       title: true,
       status: true,
       metadata: true,
-      images: {
-        orderBy: {
-          sortOrder: "asc",
-        },
-        take: 1,
+      fileAsset: {
         select: {
-          fileAsset: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
+          id: true,
+          name: true,
         },
       },
       // The trips each photo is already associated with. Ids only — the admin
@@ -104,13 +96,11 @@ export const getHikePhotoOptions = async (): Promise<HikePhotoOption[]> => {
     attachedHikeIds: photo.hikes.map((association) => association.hikeId),
     trackTimeMatch: toTrackTimeMatchPhotoInput(photo),
     mapCoordinate: getPhotoMapCoordinate(photo.metadata),
-    previewImage: photo.images.at(0)?.fileAsset
-      ? {
-          id: photo.images[0].fileAsset.id,
-          name: photo.images[0].fileAsset.name,
-          thumbnailUrl: getFileThumbnailUrl(photo.images[0].fileAsset.id),
-        }
-      : null,
+    previewImage: {
+      id: photo.fileAsset.id,
+      name: photo.fileAsset.name,
+      thumbnailUrl: getFileThumbnailUrl(photo.fileAsset.id),
+    },
   }));
 };
 
@@ -325,13 +315,7 @@ export const getPhotoDetailAccess = async ({ hikeId, photoId }: { hikeId: string
                 userId: true,
                 title: true,
                 metadata: true,
-                images: {
-                  orderBy: { sortOrder: "asc" },
-                  select: {
-                    sortOrder: true,
-                    fileAsset: { select: { id: true, fileKey: true, url: true, purpose: true, status: true } },
-                  },
-                },
+                fileAsset: { select: { id: true, fileKey: true, url: true, purpose: true, status: true } },
               },
             },
           },

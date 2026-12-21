@@ -168,7 +168,7 @@ export const toHikePhotoMapMarker = ({
   dayKeys: string[];
 }) => {
   const state = getPhotoExifMetadataState(photo.metadata);
-  const preview = photo.images.at(0)?.fileAsset;
+  const preview = photo.fileAsset;
   const thumbnailUrl = preview ? getFileThumbnailUrl(preview.id) : null;
 
   // Prefer direct EXIF GPS over approved inferred/manual coordinates.
@@ -398,7 +398,7 @@ export const toPublicHike = (hike: PublicHikeRecord): PublicHike => {
           title: association.photo.title,
           description: association.photo.description,
           status: association.photo.status,
-          images: association.photo.images,
+          fileAsset: association.photo.fileAsset,
           captureInstant,
           dayKeys,
         },

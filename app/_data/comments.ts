@@ -30,10 +30,8 @@ const commentIncludeForListItem = {
     select: {
       id: true,
       title: true,
-      images: {
-        orderBy: { sortOrder: "asc" },
-        take: 1,
-        select: { fileAsset: { select: { url: true } } },
+      fileAsset: {
+        select: { url: true },
       },
       hikes: {
         orderBy: [{ assignedAt: "desc" }, { hikeId: "desc" }],
@@ -86,7 +84,7 @@ const toCommentListItem = (comment: CommentWithRelations): CommentListItem | nul
         type: "photo",
         title: comment.photo.title,
         href: `/trips/${slug}`,
-        previewImageUrl: comment.photo.images[0]?.fileAsset.url ?? null,
+        previewImageUrl: comment.photo.fileAsset.url ?? null,
       },
     };
   }
