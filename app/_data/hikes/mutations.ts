@@ -171,23 +171,20 @@ export const refreshHikePhotoExifMetadata = async ({ hikeId, photoId }: { hikeId
   const access = await getPhotoDetailAccess({ hikeId, photoId });
   if (!access || !canRefreshHikePhotoExif(access.accessFlags))
     throw new Error("You cannot refresh this photo metadata");
-  const images = access.photo.images as Array<{
-    sortOrder: number;
-    fileAsset: { id: string; fileKey: string; url: string; purpose: string; status: FileAssetStatus };
-  }>;
+  const fileAsset = access.photo.fileAsset;
 
-  const ineligibleImage = images.find(
-    (image) => image.fileAsset.purpose !== "OUTDOOR_PHOTO_IMAGE" || image.fileAsset.status !== ACTIVE_FILE_STATUS,
-  );
-  if (ineligibleImage) throw new Error("Selected image file is not eligible for photos");
+  if (fileAsset.purpose !== "OUTDOOR_PHOTO_IMAGE" || fileAsset.status !== ACTIVE_FILE_STATUS)
+    throw new Error("Selected image file is not eligible for photos");
 
   const metadata = await parsePhotoExifMetadata({
-    images: images.map((image) => ({
-      fileAssetId: image.fileAsset.id,
-      fileKey: image.fileAsset.fileKey,
-      sortOrder: image.sortOrder,
-      url: image.fileAsset.url,
-    })),
+    images: [
+      {
+        fileAssetId: fileAsset.id,
+        fileKey: fileAsset.fileKey,
+        sortOrder: 0,
+        url: fileAsset.url,
+      },
+    ],
   });
   const previousMapCoordinate = readPhotoExifMetadata(access.photo.metadata)?.mapCoordinate;
   const metadataToPersist =
@@ -238,11 +235,11 @@ export const contributePhotoToHike = async ({
   hikeId,
   title,
   description,
-  fileAssetIds,
+  fileAssetId,
 }: HikePhotoContributionValues) => {
   const user = await requireTrustGatedAction("photo-upload");
 
-  const data = normalizePhotoInput({ title, description, status: "PUBLISHED", fileAssetIds });
+  const data = normalizePhotoInput({ title, description, status: "PUBLISHED", fileAssetId });
   const { default: prisma } = await import("@/lib/prisma");
   const [role, hike] = await Promise.all([
     currentUserRole(),
@@ -271,20 +268,19 @@ export const contributePhotoToHike = async ({
       if (contributedCount >= 10) throw new Error("You have reached the 10-photo limit for this trip");
     }
 
-    const fileAssets = await tx.fileAsset.findMany({
+    const fileAsset = await tx.fileAsset.findFirst({
       where: {
-        id: { in: data.fileAssetIds },
+        id: data.fileAssetId,
         ownerUserId: user.id,
         purpose: "OUTDOOR_PHOTO_IMAGE",
         status: ACTIVE_FILE_STATUS,
       },
-      select: { id: true, photoImages: { select: { photoId: true } } },
+      select: { id: true, photo: { select: { id: true } } },
     });
-    const assetsById = new Map(fileAssets.map((fileAsset) => [fileAsset.id, fileAsset]));
-    if (data.fileAssetIds.some((fileAssetId) => !assetsById.has(fileAssetId))) {
+    if (!fileAsset) {
       throw new Error("Selected image file is not eligible for photos");
     }
-    if (fileAssets.some((fileAsset) => fileAsset.photoImages.length > 0)) {
+    if (fileAsset.photo) {
       throw new Error("Selected image file is already linked to another photo");
     }
 
@@ -299,9 +295,7 @@ export const contributePhotoToHike = async ({
         description: data.description,
         status: "PUBLISHED",
         userId: user.id,
-        images: {
-          create: data.fileAssetIds.map((fileAssetId, sortOrder) => ({ fileAssetId, sortOrder })),
-        },
+        fileAssetId: data.fileAssetId,
       },
       select: { id: true },
     });

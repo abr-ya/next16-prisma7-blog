@@ -1,13 +1,10 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Edit, ImageIcon, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Edit, ImageIcon, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import z from "zod";
 
 import {
   createPhoto,
@@ -22,17 +19,6 @@ import {
   Button,
   ConfirmDialog,
   DataTable,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -42,7 +28,6 @@ import {
 } from "@/components/index";
 import type { PhotoStatus } from "@/generated/prisma/enums";
 import { getFileThumbnailUrl, isThumbnailEligibleFileAsset } from "@/lib/file-thumbnail";
-import { OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT, OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE } from "@/lib/file-upload-limits";
 import { formatHikeDateRange, formatHikeStatus, formatHikeType } from "@/lib/hikes";
 import {
   formatPhotoCapturedAtInTimezone,
@@ -56,40 +41,8 @@ import {
   type PhotoExifMetadataState,
   type PhotoExifSummary,
 } from "@/lib/photo-exif-metadata";
-import { PHOTO_IMAGE_MAX_COUNT, formatPhotoStatus, photoStatusOptions } from "@/lib/photos";
-import { UploadDropzone } from "@/lib/uploadthing";
+import { formatPhotoStatus, photoStatusOptions } from "@/lib/photos";
 import { useDeleteRowConfirm } from "@/lib/use-delete-row-confirm";
-
-type SelectedPhotoImage = {
-  fileAssetId: string;
-  name: string;
-  url: string;
-};
-
-const formSchema = z.object({
-  title: z.string().min(1, { message: "Title is required" }),
-  description: z.string().optional(),
-  status: z.enum(["DRAFT", "PUBLISHED"]),
-  images: z
-    .array(
-      z.object({
-        fileAssetId: z.string().min(1),
-        name: z.string().min(1),
-        url: z.string().min(1),
-      }),
-    )
-    .min(1, { message: "At least one photo image is required" })
-    .max(PHOTO_IMAGE_MAX_COUNT, { message: `Photos can use at most ${PHOTO_IMAGE_MAX_COUNT} images` }),
-});
-
-type PhotoFormValues = z.infer<typeof formSchema>;
-
-const defaultValues: PhotoFormValues = {
-  title: "",
-  description: "",
-  status: "DRAFT",
-  images: [],
-};
 
 const formatDate = (value: Date | string) =>
   new Intl.DateTimeFormat("en", {
@@ -99,20 +52,19 @@ const formatDate = (value: Date | string) =>
   }).format(new Date(value));
 
 const getPhotoPreviewImage = (photo: PhotoListItem) => {
-  const fileAsset = photo.images.at(0)?.fileAsset;
+  const fileAsset = photo.fileAsset;
 
   return fileAsset && isThumbnailEligibleFileAsset(fileAsset) ? fileAsset : null;
 };
 
 const getPhotoMetadataState = (photo: PhotoListItem): PhotoExifMetadataState =>
-  getPhotoExifMetadataState(
-    photo.metadata,
-    photo.images.map((image) => ({
-      fileAssetId: image.fileAssetId,
-      fileKey: image.fileAsset.fileKey,
-      sortOrder: image.sortOrder,
-    })),
-  );
+  getPhotoExifMetadataState(photo.metadata, [
+    {
+      fileAssetId: photo.fileAssetId,
+      fileKey: photo.fileAsset.fileKey,
+      sortOrder: 0,
+    },
+  ]);
 
 const getMetadataStatusLabel = (state: PhotoExifMetadataState) => {
   if (state.status === "SUCCESS") return "Extracted";
@@ -226,319 +178,6 @@ const PhotoExifTechDetails = ({ photo }: { photo: PhotoListItem }) => {
   );
 };
 
-const PhotoImagesField = ({
-  images,
-  onRemove,
-}: {
-  images: SelectedPhotoImage[];
-  onRemove: (fileAssetId: string) => void;
-}) => (
-  <div className="grid gap-2">
-    {images.length > 0 ? (
-      <div className="grid gap-2 sm:grid-cols-3">
-        {images.map((image, index) => (
-          <div key={image.fileAssetId} className="overflow-hidden rounded-md border">
-            <div className="aspect-video bg-muted">
-              <img src={image.url} alt={image.name} className="size-full object-cover" />
-            </div>
-            <div className="flex items-center justify-between gap-2 p-2 text-xs">
-              <div className="min-w-0">
-                <div className="font-medium">Image {index + 1}</div>
-                <div className="truncate text-muted-foreground" title={image.name}>
-                  {image.name}
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                title={`Remove ${image.name}`}
-                aria-label={`Remove ${image.name}`}
-                onClick={() => onRemove(image.fileAssetId)}
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-          </div>
-        ))}
-      </div>
-    ) : (
-      <div className="flex min-h-24 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-        No images selected
-      </div>
-    )}
-  </div>
-);
-
-export const PhotoFormDialog = ({
-  photo,
-  open,
-  onOpenChange,
-  onRefresh,
-  refreshingPhotoId,
-  onSaved,
-}: {
-  photo: PhotoListItem | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onRefresh: (photo: PhotoListItem) => void;
-  refreshingPhotoId: string | null;
-  onSaved: () => void;
-}) => {
-  const form = useForm<PhotoFormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues,
-    mode: "onBlur",
-  });
-  const isEditing = Boolean(photo);
-  const images = useWatch({ control: form.control, name: "images" });
-  const metadataState = photo ? getPhotoMetadataState(photo) : null;
-  const isRefreshing = Boolean(photo && refreshingPhotoId === photo.id);
-
-  useEffect(() => {
-    if (!open) return;
-
-    if (photo) {
-      form.reset({
-        title: photo.title,
-        description: photo.description ?? "",
-        status: photo.status,
-        images: photo.images.map((image) => ({
-          fileAssetId: image.fileAssetId,
-          name: image.fileAsset.name,
-          url: image.fileAsset.url,
-        })),
-      });
-    } else {
-      form.reset(defaultValues);
-    }
-  }, [form, photo, open]);
-
-  const setImages = (nextImages: SelectedPhotoImage[]) => {
-    form.setValue("images", nextImages, { shouldDirty: true, shouldValidate: true });
-  };
-
-  const removeImage = (fileAssetId: string) => {
-    setImages(images.filter((image) => image.fileAssetId !== fileAssetId));
-  };
-
-  const onSubmit = async (values: PhotoFormValues) => {
-    const photoPayload = {
-      title: values.title,
-      description: values.description,
-      status: values.status as PhotoStatus,
-      fileAssetIds: values.images.map((image) => image.fileAssetId),
-    };
-
-    try {
-      if (photo) {
-        await updatePhoto({
-          id: photo.id,
-          ...photoPayload,
-        });
-        toast.success("Photo updated");
-      } else {
-        await createPhoto(photoPayload);
-        toast.success("Photo created");
-      }
-
-      onOpenChange(false);
-      form.reset(defaultValues);
-      onSaved();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save photo");
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{isEditing ? "Edit photo" : "Create photo"}</DialogTitle>
-        </DialogHeader>
-        <Form {...form}>
-          <form className="grid gap-4" onSubmit={form.handleSubmit(onSubmit)}>
-            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
-              <FormField
-                control={form.control}
-                name="title"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Title</FormLabel>
-                    <FormControl>
-                      <Input {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="status"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Status</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {photoStatusOptions.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <textarea
-                      {...field}
-                      className="border-input focus-visible:border-ring focus-visible:ring-ring/50 min-h-28 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="images"
-              render={() => (
-                <FormItem>
-                  <FormLabel>Images</FormLabel>
-                  <PhotoImagesField images={images} onRemove={removeImage} />
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <UploadDropzone
-              endpoint="outdoorPhotoImageUploader"
-              content={{
-                label: "Drop or click to upload outdoor photo images",
-                allowedContent: `Upload 1-${OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_COUNT} images, up to ${OUTDOOR_PHOTO_IMAGE_UPLOAD_MAX_SIZE} each.`,
-              }}
-              appearance={{
-                button: "rounded-lg",
-                container: "rounded-lg border",
-              }}
-              onUploadError={(error) => {
-                toast.error(error.message || "Uploading photo images failed");
-              }}
-              onClientUploadComplete={(files) => {
-                const uploadedImages = files.flatMap((file) => {
-                  const fileAssetId = file.serverData?.fileAssetId;
-
-                  return fileAssetId
-                    ? [
-                        {
-                          fileAssetId,
-                          name: file.name,
-                          url: file.ufsUrl,
-                        },
-                      ]
-                    : [];
-                });
-
-                if (uploadedImages.length !== files.length) {
-                  toast.error("One or more uploaded images were not recorded");
-                  return;
-                }
-
-                const nextImagesById = new Map(images.map((image) => [image.fileAssetId, image]));
-                uploadedImages.forEach((image) => nextImagesById.set(image.fileAssetId, image));
-                const nextImages = Array.from(nextImagesById.values());
-
-                if (nextImages.length > PHOTO_IMAGE_MAX_COUNT) {
-                  toast.error(`Photos can use at most ${PHOTO_IMAGE_MAX_COUNT} images`);
-                  return;
-                }
-
-                setImages(nextImages);
-                toast.success(uploadedImages.length === 1 ? "Image uploaded" : "Images uploaded");
-              }}
-            />
-            {photo && metadataState ? (
-              <div className="grid gap-3 rounded-md border p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">EXIF metadata</span>
-                    <Badge variant={getMetadataStatusVariant(metadataState)}>
-                      {getMetadataStatusLabel(metadataState)}
-                    </Badge>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isRefreshing || form.formState.isDirty}
-                    onClick={() => onRefresh(photo)}
-                  >
-                    <RefreshCw className={isRefreshing ? "animate-spin" : undefined} />
-                    {isRefreshing
-                      ? "Refreshing..."
-                      : metadataState.status === "SUCCESS"
-                        ? "Refresh metadata"
-                        : "Extract metadata"}
-                  </Button>
-                </div>
-                {metadataState.status === "SUCCESS" ? (
-                  <div className="flex flex-wrap gap-3 text-muted-foreground">
-                    {getCaptureTimeLines(metadataState.summary).length > 0 ? (
-                      getCaptureTimeLines(metadataState.summary).map((line) => <span key={line}>{line}</span>)
-                    ) : (
-                      <span>No capture date</span>
-                    )}
-                    <span>
-                      {formatPhotoDimensions(metadataState.summary.width, metadataState.summary.height) ??
-                        "No dimensions"}
-                    </span>
-                    <span>{metadataState.summary.cameraLabel ?? "No camera"}</span>
-                    <span>
-                      {formatPhotoExposureTriplet({
-                        exposureTime: metadataState.summary.exposureTime,
-                        fNumber: metadataState.summary.fNumber,
-                        focalLength: metadataState.summary.focalLength,
-                      }) ?? "No exposure details"}
-                    </span>
-                    <span>{formatPhotoGpsPresence(metadataState.summary.gps)}</span>
-                    <span>Parsed {formatDate(metadataState.metadata.exifParse.parsedAt)}</span>
-                  </div>
-                ) : null}
-                {metadataState.status === "FAILED" || metadataState.status === "STALE" ? (
-                  <div className="text-muted-foreground">{metadataState.errorMessage}</div>
-                ) : null}
-                {metadataState.status === "MISSING" ? (
-                  <div className="text-muted-foreground">
-                    Metadata has not been extracted yet. Extract to read capture date, camera, and GPS when available.
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            <div className="flex justify-end">
-              <Button type="submit" disabled={form.formState.isSubmitting || images.length === 0}>
-                {form.formState.isSubmitting ? "Saving..." : "Save photo"}
-              </Button>
-            </div>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 const AdminPhotoUploadDialog = ({
   photo,
   open,
@@ -559,12 +198,13 @@ const AdminPhotoUploadDialog = ({
     () => ({
       title: photo?.title ?? "",
       description: photo?.description ?? "",
-      images:
-        photo?.images.map((image) => ({
-          fileAssetId: image.fileAssetId,
-          name: image.fileAsset.name,
-          url: image.fileAsset.url,
-        })) ?? [],
+      image: photo
+        ? {
+            fileAssetId: photo.fileAssetId,
+            name: photo.fileAsset.name,
+            url: photo.fileAsset.url,
+          }
+        : null,
     }),
     [photo],
   );
@@ -576,7 +216,7 @@ const AdminPhotoUploadDialog = ({
       title: values.title,
       description: values.description,
       status,
-      fileAssetIds: values.images.map((image) => image.fileAssetId),
+      fileAssetId: values.image?.fileAssetId ?? "",
     };
 
     try {
@@ -745,11 +385,6 @@ export const PhotosAdminPanel = ({ photos }: { photos: PhotoListItem[] }) => {
         accessorKey: "title",
         header: ({ column }) => <SortableHeader column={column} label="Title" />,
         cell: ({ row }) => <div className="font-medium">{row.original.title}</div>,
-      },
-      {
-        id: "imageCount",
-        header: "Images",
-        cell: ({ row }) => <span className="text-sm">{row.original.images.length}</span>,
       },
       {
         accessorKey: "status",

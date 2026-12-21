@@ -610,7 +610,9 @@ model Photo {
   metadata    Json?
   userId      String
   user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  images      PhotoImage[]
+  // refactor-004: one image per Photo row, folded into a direct FK.
+  fileAssetId String          @unique
+  fileAsset   FileAsset       @relation(fields: [fileAssetId], references: [id], onDelete: Restrict)
   hikes       HikesToPhotos[]
   likes       PhotoLike[]
   comments    Comment[]
@@ -646,19 +648,6 @@ model HikesToPhotos {
 
   @@id([hikeId, photoId])
   @@unique([hikeId, position])
-  @@index([photoId])
-}
-
-model PhotoImage {
-  id          String    @id @default(uuid())
-  photoId     String
-  photo       Photo     @relation(fields: [photoId], references: [id], onDelete: Cascade)
-  fileAssetId String    @unique
-  fileAsset   FileAsset @relation(fields: [fileAssetId], references: [id], onDelete: Restrict)
-  sortOrder   Int
-  createdAt   DateTime  @default(now())
-
-  @@unique([photoId, sortOrder])
   @@index([photoId])
 }
 
@@ -709,7 +698,8 @@ model FileAsset {
   owner       User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   track       Track?
   route       Route?
-  photoImages PhotoImage[]
+  // refactor-004: the single Photo this asset belongs to, if any.
+  photo       Photo?
   // feature-162: the private captures that use this asset as their preview.
   savedItems  SavedItem[]
   // feature-142: the secondary-geometry row that references this file.
