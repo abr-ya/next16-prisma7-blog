@@ -17,6 +17,9 @@ type FileAssetPhotoAccess = {
   hikes: {
     hikeId: string;
   }[];
+  albums: {
+    albumId: string;
+  }[];
 };
 
 export type UserFileStats = {
@@ -42,6 +45,9 @@ export type UploadThingFileAssetInput = {
   name: string;
   mimeType: string;
   sizeBytes: number;
+  // feature-168: best-effort pixel dimensions of an image upload.
+  width?: number | null;
+  height?: number | null;
   purpose?: FileAssetPurpose;
   visibility?: FileAssetVisibility;
 };
@@ -191,6 +197,8 @@ export const recordUploadThingFileAsset = async ({
   name,
   mimeType,
   sizeBytes,
+  width = null,
+  height = null,
   purpose = "ADMIN_UPLOAD",
   visibility = "PRIVATE",
 }: UploadThingFileAssetInput) => {
@@ -206,6 +214,8 @@ export const recordUploadThingFileAsset = async ({
       name,
       mimeType,
       sizeBytes,
+      width,
+      height,
       purpose,
       visibility,
       status: ACTIVE_FILE_STATUS,
@@ -217,6 +227,8 @@ export const recordUploadThingFileAsset = async ({
       name,
       mimeType,
       sizeBytes,
+      width,
+      height,
       purpose,
       visibility,
       status: ACTIVE_FILE_STATUS,
@@ -230,7 +242,7 @@ export const recordUploadThingFileAsset = async ({
   return fileAsset;
 };
 
-const publishedHikePhotoInclude = {
+const publishedPhotoInclude = {
   photo: {
     select: {
       status: true,
@@ -245,14 +257,27 @@ const publishedHikePhotoInclude = {
         },
         take: 1,
       },
+      // feature-168: a published album is a second guest-visibility surface
+      // for a published photo, mirroring the published-trip branch.
+      albums: {
+        where: {
+          album: {
+            status: "PUBLISHED",
+          },
+        },
+        select: {
+          albumId: true,
+        },
+        take: 1,
+      },
     },
   },
 } as const;
 
-const isPublishedHikePhotoAsset = (fileAsset: { purpose: FileAssetPurpose; photo: FileAssetPhotoAccess | null }) =>
+const isPublishedPhotoAsset = (fileAsset: { purpose: FileAssetPurpose; photo: FileAssetPhotoAccess | null }) =>
   fileAsset.purpose === "OUTDOOR_PHOTO_IMAGE" &&
   fileAsset.photo?.status === "PUBLISHED" &&
-  fileAsset.photo.hikes.length > 0;
+  (fileAsset.photo.hikes.length > 0 || fileAsset.photo.albums.length > 0);
 
 const assertOwnerOrAdminAccess = async (fileAsset: FileAsset, userId?: string) => {
   if (!userId) {
@@ -277,14 +302,14 @@ export const getFileAssetForDownload = async (fileId: string, userId?: string) =
     where: {
       id: fileId,
     },
-    include: publishedHikePhotoInclude,
+    include: publishedPhotoInclude,
   });
 
   if (!fileAsset || fileAsset.status !== ACTIVE_FILE_STATUS) {
     throw new Error("File not found");
   }
 
-  if (isPublishedHikePhotoAsset(fileAsset)) {
+  if (isPublishedPhotoAsset(fileAsset)) {
     if (!userId) {
       throw new Error("Authentication required");
     }
@@ -303,18 +328,18 @@ export const getFileAssetForDownload = async (fileId: string, userId?: string) =
 };
 
 /**
- * Guest-safe thumbnail access for published hike-linked outdoor photo images,
- * the owner of a saved-item image, and administrator previews of active
- * outdoor photo images in admin workflows. The `publicCache` flag tells the
- * route whether the response may be cached by a shared cache: only a
- * published hike photo may, an owner-only asset never.
+ * Guest-safe thumbnail access for published outdoor photo images belonging to a
+ * published trip or a published album, the owner of a saved-item image, and
+ * administrator previews of active outdoor photo images in admin workflows. The
+ * `publicCache` flag tells the route whether the response may be cached by a
+ * shared cache: only a published photo may, an owner-only asset never.
  */
 export const getFileAssetForThumbnail = async (fileId: string) => {
   const fileAsset = await prisma.fileAsset.findUnique({
     where: {
       id: fileId,
     },
-    include: publishedHikePhotoInclude,
+    include: publishedPhotoInclude,
   });
 
   // An inactive asset is reported as missing, every other rejection as forbidden.
@@ -322,7 +347,7 @@ export const getFileAssetForThumbnail = async (fileId: string) => {
     throw new Error("File not found");
   }
 
-  if (isPublishedHikePhotoAsset(fileAsset) && isThumbnailEligibleFileAsset(fileAsset)) {
+  if (isPublishedPhotoAsset(fileAsset) && isThumbnailEligibleFileAsset(fileAsset)) {
     return { fileAsset, publicCache: true };
   }
 

@@ -52,6 +52,8 @@ model User {
   // feature-162: the private links this owner captured for later.
   savedItems                     SavedItem[]
   photos                         Photo[]
+  // feature-168: owner-scoped photo albums in the universal photo library.
+  albums                         Album[]
   photoLikes                     PhotoLike[]
   trustChangesReceived           TrustChangeLog[]  @relation("TrustChangeLogTarget")
   trustChangesActored            TrustChangeLog[]  @relation("TrustChangeLogActor")
@@ -614,6 +616,8 @@ model Photo {
   fileAssetId String          @unique
   fileAsset   FileAsset       @relation(fields: [fileAssetId], references: [id], onDelete: Restrict)
   hikes       HikesToPhotos[]
+  // feature-168: the albums this photo is a member of (ordered per album).
+  albums      AlbumToPhotos[]
   likes       PhotoLike[]
   comments    Comment[]
   createdAt   DateTime        @default(now())
@@ -648,6 +652,45 @@ model HikesToPhotos {
 
   @@id([hikeId, photoId])
   @@unique([hikeId, position])
+  @@index([photoId])
+}
+
+// feature-168: the universal photo library's album substrate. An album is an
+// owner-scoped grouping of Photo rows; the typed join carries a dense position
+// per album so the same photo can sit at different positions in different
+// albums. No visibility or asset lifecycle state is changed by publishing.
+enum AlbumStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model Album {
+  id          String          @id @default(uuid())
+  title       String
+  description String?
+  status      AlbumStatus     @default(DRAFT)
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photos      AlbumToPhotos[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @default(now()) @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([updatedAt])
+}
+
+model AlbumToPhotos {
+  albumId    String
+  album      Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  photoId    String
+  photo      Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  position   Int
+  assignedAt DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@id([albumId, photoId])
+  @@unique([albumId, position])
   @@index([photoId])
 }
 
@@ -691,6 +734,9 @@ model FileAsset {
   name        String
   mimeType    String
   sizeBytes   Int
+  // feature-168: pixel dimensions captured best-effort at upload; null when unreadable.
+  width       Int?
+  height      Int?
   purpose     FileAssetPurpose    @default(ADMIN_UPLOAD)
   visibility  FileAssetVisibility @default(PRIVATE)
   status      FileAssetStatus     @default(ACTIVE)
