@@ -5,6 +5,7 @@ import {
   Dumbbell,
   Fingerprint,
   Footprints,
+  Images,
   LayoutDashboard,
   LogOut,
   Map,
@@ -86,6 +87,12 @@ export const NavbarUserMenu = ({ userName, userImage }: NavbarUserMenuProps) => 
               <Link href="/my/trips" className="flex-row items-center gap-2">
                 <Map />
                 {t("myTrips")}
+              </Link>
+            </NavigationMenuLink>
+            <NavigationMenuLink asChild>
+              <Link href="/my/photos" className="flex-row items-center gap-2">
+                <Images />
+                {t("myPhotos")}
               </Link>
             </NavigationMenuLink>
             <NavigationMenuLink asChild>

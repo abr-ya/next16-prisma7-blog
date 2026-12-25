@@ -45,12 +45,18 @@ The system SHALL expose owner-scoped workspace destinations separately from admi
 
 ### Requirement: Server actions enforce ownership and administrator override
 
-The system SHALL enforce the access matrix independently of UI visibility for audited workspace mutations. A `user` MAY create owner-scoped posts, tracks, and trips and MAY read, update, or delete only records they own. An `admin` MAY perform the explicitly listed cross-user, media-association, file-lifecycle, map-review, and global-control actions. Accepted trip participation SHALL grant only the separately defined trip contribution capabilities.
+The system SHALL enforce the access matrix independently of UI visibility for audited workspace mutations. A `user` MAY create owner-scoped posts, tracks, trips, and photos and MAY read, update, or delete only records they own. An `admin` MAY perform the explicitly listed cross-user, media-association, file-lifecycle, map-review, and global-control actions. Accepted trip participation SHALL grant only the separately defined trip contribution capabilities.
 
 #### Scenario: User updates own content
 
-- **WHEN** a signed-in `user` submits an update for a post, track, or trip they own
+- **WHEN** a signed-in `user` submits an update for a post, track, trip, or photo they own
 - **THEN** the system permits the update according to that content type's normal validation
+
+#### Scenario: User creates and manages their own library photo
+
+- **WHEN** a signed-in `user` uploads, updates, deletes, or refreshes EXIF metadata for a photo they own
+- **THEN** the system permits the action under that content type's normal validation
+- **AND** another user attempting the same action on that photo is denied
 
 #### Scenario: User attempts another user's content mutation
 
