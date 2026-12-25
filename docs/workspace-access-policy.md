@@ -49,6 +49,12 @@ destination applies the `/admin/trips` policy.
 | `/admin/database` | A | Backup contract surface |
 | `/admin/saved-posts` | U | Placeholder, no data |
 
+Personal library routes (authenticated, outside the `/admin` shell):
+
+| Route | Allowed | Scope predicate |
+| --- | --- | --- |
+| `/my/photos` | U | Owner-scoped photo library: the caller's own photos and own albums (`where userId`); an album may contain only the owner's own photos |
+
 No middleware/proxy auth layer exists by design; guards live in layouts, pages,
 helpers, and actions. `/admin` layout stays session-gated (personal workspace,
 not an admin-only shell).
@@ -84,6 +90,8 @@ not an admin-only shell).
 | Action | Allowed | Rule |
 | --- | --- | --- |
 | Admin surface `listPhotos`, `createPhoto`, `updatePhoto`, `deletePhoto`, `refreshPhotoExifMetadata` | A | `getRequiredAdminUserId` (present today) |
+| Owner library actions `getOwnerPhotos`, `createOwnedPhoto`, `updateOwnedPhoto`, `deleteOwnedPhoto`, `refreshOwnedPhotoExifMetadata` | O | Owner check `where: { id, userId }`; the uploaded asset must be the caller's active, unbound `OUTDOOR_PHOTO_IMAGE`; no `FileAssetVisibility` write |
+| Owner album actions `getOwnerAlbums`, `getOwnerAlbumById`, `createAlbum`, `updateAlbum`, `setAlbumStatus`, `deleteAlbum`, `addPhotoToAlbum`, `removePhotoFromAlbum`, `reorderAlbumPhotos` | O | Album check `where: { id, userId }`; membership only with the owner's own photos; publishing changes only `Album.status` |
 | `refreshHikePhotoExifMetadata` (public trip surface) | O(photo), A | Photo owner or admin only (`lib/hike-photo-detail-policy.ts`); trip creator without photo ownership and accepted participants remain denied |
 | `acceptHikePhotoTrackTimeMatchCandidate` (incl. manual coordinate), `rejectHikePhotoMapCoordinate`, `confirmHikePhotoCaptureTimezone` | O(photo), A | Same owner-or-admin predicate after confirming photo/trip linkage |
 

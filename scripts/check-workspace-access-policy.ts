@@ -89,4 +89,23 @@ assert.match(links, /where: \{ userId: session\.user\.id \}/);
 const categories = source("app/_data/categories.ts");
 assert.match(categories, /requireOwnerOrAdmin\(existing\.userId\)/);
 
+// feature-169: owner photo library and album actions stay scoped to the
+// caller and never write a file asset's visibility from the owner module.
+const myPhotos = source("app/_data/my-photos.ts");
+assert.match(myPhotos, /where: \{ id: photoId, userId \}/);
+assert.match(myPhotos, /ensureEligiblePhotoFileAsset\(/);
+assert.doesNotMatch(myPhotos, /visibility:\s*["']/);
+
+const photoAlbums = source("app/_data/photo-albums.ts");
+assert.match(photoAlbums, /where: \{ id: albumId, userId \}/);
+assert.match(photoAlbums, /where: \{ id: photoId, userId \}/);
+assert.doesNotMatch(photoAlbums, /visibility:\s*["']/);
+
+assertBefore(
+  source("app/(public)/my/photos/page.tsx"),
+  "await requireAuth();",
+  "getOwnerPhotos()",
+  "Photo library page",
+);
+
 console.log("Workspace access-policy checks passed.");
