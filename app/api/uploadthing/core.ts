@@ -13,6 +13,7 @@ import {
   TRACK_GPX_UPLOAD_MAX_SIZE,
 } from "@/lib/file-upload-limits";
 import { validateGpxContent, validateGpxUploadMetadata } from "@/lib/gpx-validation";
+import { readImageDimensions } from "@/lib/image-dimensions";
 import prisma from "@/lib/prisma";
 
 const f = createUploadthing();
@@ -189,6 +190,7 @@ export const ourFileRouter = {
     })
     .onUploadComplete(async ({ metadata, file }) => {
       try {
+        const { width, height } = await readImageDimensions(file.ufsUrl);
         const fileAsset = await recordUploadThingFileAsset({
           userId: metadata.userId,
           fileKey: file.key,
@@ -197,6 +199,8 @@ export const ourFileRouter = {
           name: file.name,
           mimeType: file.type,
           sizeBytes: file.size,
+          width,
+          height,
           purpose: "OUTDOOR_PHOTO_IMAGE",
           visibility: "PRIVATE",
         });
@@ -229,6 +233,7 @@ export const ourFileRouter = {
     })
     .onUploadComplete(async ({ metadata, file }) => {
       try {
+        const { width, height } = await readImageDimensions(file.ufsUrl);
         const fileAsset = await recordUploadThingFileAsset({
           userId: metadata.userId,
           fileKey: file.key,
@@ -237,6 +242,8 @@ export const ourFileRouter = {
           name: file.name,
           mimeType: file.type,
           sizeBytes: file.size,
+          width,
+          height,
           purpose: "PREVIEW_IMAGE",
           visibility: "PRIVATE",
         });
